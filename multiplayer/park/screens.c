@@ -385,6 +385,13 @@ static void pause_shots(void) { // 0150: only the boss pauses for everyone. Anyo
     to_play(10, named("Ping Pong"), 60); net.bars = ~0u & ~(3u << 6) & ~(3u << 14) | 1u << 6; one(0, BTN_PAUSE); net.seat = 0; hosting = 1; menu(1, 0); // 10 people: their faces fit
     net.bars = ~0u; one(0, BTN_GO); play(30, 0, 0);
     play(250, 0, 0); net.stalled = 1; see(3); net.stalled = 0; // a guest hears nothing for a moment and the game stands still: "You" and no bars at once, before "Waiting for the room"
+    printf("pause: from screen %d: the room's own Miyoo has bars, and the news when the boss changes\n", count + 1);
+    to_play(4, fort, 60); r->boss = 1; net.bars = ~0u & ~3u | 1u; one(1, BTN_PAUSE); net.seat = 1; hosting = 0; menu(1, 0); // 0150: a guest boss sees the room's own Miyoo with 1 bar (its Wi-Fi is the bad one)
+    net.bars = ~0u; one(1, BTN_GO); play(30, 0, 0);
+    r->news = 13; r->news_who = CHARLY; r->news_at = r->frame; see(2); // "Charly is the boss now"
+    r->news = 14; r->news_who = LILLIAN; r->news_by = ALYSSA; see(2); // "Lillian left, Alyssa is the boss": the widest names
+    r->news = 15; r->news_who = LILLIAN; r->news_by = ALYSSA; see(2); r->news = 0; // "Lillian on a break, Alyssa is boss"
+    net.seat = 2; hosting = 0; menu(1, 0); // someone else's START in a game: "The game goes on", "Back to the game"
 }
 static void server_shots(void) {
     printf("server: from screen %d\n", count + 1);

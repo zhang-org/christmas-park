@@ -19,3 +19,12 @@ The host drops buttons that arrive too late (net.c, `LATE`), and core.c sent the
 - **Leftover menus close when a new game starts** (from the map into a how-to, or a new round after Play again). Inside one game a menu still never closes by itself.
 - **The boss's connection list measures the Miyoo running the room too** (on Direct, Home Wi-Fi and Nearby), from how late its packets reach everyone, instead of always showing it as good.
 - **In a running game, someone else's START menu says "The game goes on"** as its title, and its first line is "Back to the game".
+
+## Adam's answers to the second audit (2026-12-12)
+
+- **Ping Pong never waits forever:** after 20 seconds without a serve (or a pick on the pick screen) a CPU does it for them, and the other player's hint says "Charly has the menu open". 20 s, not 10, so a short connection problem doesn't hand the serve over. Points and win-by-2 don't change.
+- **Two Miyoos only:** the room's own Miyoo keeps full bars when its one guest is slow; only the guest's bars drop.
+- **Party wins count** for someone who took a break and had a CPU play some games for them. The podium shows a small "CPU helped" note.
+- **Someone leaving never changes the results.** Places and team wins come from the whole game, everyone who played counts, and the results page stays as it was when the game ended: the person who left stays on it (marked as gone). Leaving only changes who is in the room: Play again, the teams, the park map and everything after. (If that turns out to be too much, fall back to: scores as they stood, leavers just not shown.)
+- **A mid-party joiner replaces the extra CPU:** they join the side with fewer people and take that side's extra CPU's place.
+- **Late taps never spill into the next screen:** taps that were waiting when the screen changes are dropped.

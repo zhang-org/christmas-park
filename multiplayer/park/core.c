@@ -566,6 +566,9 @@ static int items, person, asked, asked_who, from_page, from_cursor;
 static int still; // until then A does nothing in the games: they just opened, or something else came under the cursor
 static void add_item(int act, int who, const char *t) { snprintf(item[items].t, sizeof item[items].t, t, names[pick_order[sure()->seat[who].cursor]]); item[items].act = act; item[items++].who = who; }
 static int my_pause, my_pause_at; // 0150: this Miyoo (the boss) asked to pause (1), the room did (2). The menu's first line follows it. my_pause_at: when the request was done
+static int pause_wish; // 0150: when the boss pressed START before the certain room agreed it is the boss in a game that is on (the first second of a game, or of being the boss), 0: no. The pause is asked once it does
+#define PAUSE_WISH 120 // ... for at most this many ticks
+static int goes_on(void) { const Room *r = sure(); return plays_sure() && !boss_sure() && !(r->wait | r->pause) && !net.lost; } // someone else's START menu in a game that goes on for everyone (0150)
 static void give_order(int o) { // what the boss decided: the room starter puts it in the row, anyone else sends it as a command (0145), until the room has it (net_ask, 0150)
     if (hosting) net_order(&net, o); else net_ask(&net, BTN_CMD | o);
 }
@@ -595,7 +598,7 @@ static void build_menu(void) {
     if (leaving == 4) { add_item(CLOSE, 0, "No"); add_item(SURE, 0, "Yes"); return; }
     if (leaving == 2) { for (int p = 0; p < MAXP; p++) if (p != me && listed(r, p)) add_item(PERSON, p, "%s"); if (!items) leaving = 1; else return; } // also the room starter: they may walk off too
     if (leaving == 3) { if (listed(r, person)) { about(person); return; } leaving = 1; }
-    add_item(CLOSE, 0, net.lost || (wait && playing && !map) ? "Keep waiting" : my_pause ? "Keep playing" : "Back"); // my_pause: what this Miyoo chose, never a guess (0150)
+    add_item(CLOSE, 0, net.lost || (wait && playing && !map) ? "Keep waiting" : my_pause ? "Keep playing" : goes_on() ? "Back to the game" : "Back"); // my_pause: what this Miyoo chose, never a guess (0150)
     if (!net.lost) {
         if (map) { int at = r->picker == me + 1; if (!at) add_item(GAMES, 0, "Games"); add_item(RECORDS, 0, "Records"); if (who_ok()) add_item(NEW_WHO, 0, "Change character"); if (!at) add_item(TO_TREE, 0, "Go to the tree"); } // the park map (0145). The picker has the games open already, and stays at the cabinet
         if (map && r->picker == me + 1 && r->phase == LOBBY && others) add_item(PEOPLE, 0, "Someone can't play?"); // the picker can put someone on a break (0148)
@@ -616,9 +619,24 @@ static const char *question(void) {
     snprintf(t, sizeof t, q, names[pick_order[sure()->seat[asked_who].cursor]]);
     return t;
 }
+static void start_pause(void) { // START opened the menu in a room. 0150: only the boss pauses for everyone. Anyone else: the game goes on, their character does nothing
+    const Room *r = &net.live;
+    if (net.lost || net.seat < 0) return;
+    if (plays_sure() && boss_sure()) {
+        if (sure()->pause == net.seat + 1 && !net_asking(&net, BTN_GO)) my_pause = 2;
+        else { net_ask(&net, BTN_PAUSE); my_pause = 1; my_pause_at = ticks; }
+    } else if (in_game(r) && r->m.here[net.seat] && r->boss == net.seat) { pause_wish = ticks; my_pause = 1; my_pause_at = ticks; } // the newest guess says we are the boss in a game, the certain room doesn't yet (finding 9): pause_follow()
+}
+static void pause_follow(void) { // every tick in a room
+    if (!pause_wish) return;
+    if (!leaving || net.lost || ticks - pause_wish > PAUSE_WISH) { pause_wish = 0; return; } // closed, or the certain room never agreed: no pause by surprise later
+    if (!plays_sure() || !boss_sure()) { my_pause_at = ticks; return; } // still "Keep playing" meanwhile
+    pause_wish = 0; // the certain room agrees now: ask it
+    if (sure()->pause == net.seat + 1) my_pause = 2; else { net_ask(&net, BTN_PAUSE); my_pause = 1; my_pause_at = ticks; }
+}
 static void close_menu(void) { // a pause this Miyoo made goes on. Not over an order the boss just sent as a command: the room lets the game go on for it (room_step)
-    if ((my_pause || (in_game(sure()) && sure()->pause == net.seat + 1)) && !order_on_way()) net_ask(&net, BTN_GO);
-    leaving = my_pause = 0;
+    if (((my_pause && !pause_wish) || (in_game(sure()) && sure()->pause == net.seat + 1)) && !order_on_way()) net_ask(&net, BTN_GO); // a pause never asked: nothing to go on from
+    leaving = my_pause = pause_wish = 0;
 }
 static void choose_item(int act, int who) { // the room can be gone afterwards
     const Room *r = sure();
@@ -676,10 +694,14 @@ static void in_room(int held, int press, int time) { // time: see dpad_time()
     keep_relay();
     if (!on && (press & BTN_B || start)) { beep = SFX_BACK; cancel(); return; }
     if (!on) leaving = 0;
+    static int32_t game_run, game_phase; // 0150: a new game started (room_new_game): a menu left open from before closes. Inside one game a menu never closes by itself
+    if (!on || net.seat < 0) { game_run = sure()->run; game_phase = sure()->phase; }
+    else if (room_new_game(sure(), &game_run, &game_phase) && (leaving || look >= 0)) { leaving = my_pause = pause_wish = 0; look = -1; }
     if (seen != sure()->phase && !(leaving && net.lost)) { // the screen changed under a menu (what is certain: a guess may change back). It stays open (0150), back on its first page
         if (leaving >= 2 && leaving <= 4) { leaving = 1; cursor = 0; }               // from the questions about someone, as the people in them changed. Settings and Records stay
         look = -1; seen = sure()->phase; opened = ticks;
     }
+    pause_follow();
     if (my_pause != 2 && leaving && sure()->pause == net.seat + 1 && !net_asking(&net, BTN_GO)) my_pause = 2; // the room paused for us (also when it came later than the 60 ticks below: the menu says "Keep playing")
     else if (my_pause == 2 && sure()->pause != net.seat + 1) my_pause = 0; // someone went on for us (0148), or the game is over: the menu says "Back"
     if (my_pause == 1 && net_asking(&net, BTN_PAUSE)) my_pause_at = ticks;
@@ -697,10 +719,7 @@ static void in_room(int held, int press, int time) { // time: see dpad_time()
     else if (start || // also on the how-to pages (0130): only the boss's held A skips them
              (press & BTN_B && !leaving && (net.lost || (net.seat >= 0 && r->seat[net.seat].on && !r->seat[net.seat].locked)))) { // "Who are you?": B is one step back here too
         leaving = 1; cursor = 0; opened = ticks; beep = SFX_SELECT;
-        if (start && plays_sure() && boss_sure() && !net.lost) { // 0150: only the boss pauses for everyone. Anyone else: the game goes on, their character does nothing
-            if (sure()->pause == net.seat + 1 && !net_asking(&net, BTN_GO)) my_pause = 2;
-            else { net_ask(&net, BTN_PAUSE); my_pause = 1; my_pause_at = ticks; }
-        }
+        if (start) start_pause();
     } else if (leaving == 5) {
         int k = settings_keys(press, who_ok());
         if (k < 0) leaving = 1; // back on "Settings"
@@ -789,7 +808,7 @@ static void bad_signal(void) { // during a game: only who has a bad connection, 
     else for (int i = 0, me = net.seat, all = boss_sure(); i < (all ? MAXP : 1); i++) {
         int p = i ? i - 1 < me ? i - 1 : i : me;
         if (p < 0) continue;
-        if ((p > 0 || r->server) && r->seat[p].on && !r->seat[p].cpu && r->m.here[p] && (net.bars >> p * 2 & 3) < 2) { who = p; until = ticks + 120; break; } // a Miyoo host has no bars of its own
+        if (r->seat[p].on && !r->seat[p].cpu && r->m.here[p] && (net.bars >> p * 2 & 3) < 2) { who = p; until = ticks + 120; break; } // a Miyoo host's too (0150): how late its rows reach the others
     }
     if (ticks >= until || until - ticks > 120 || !r->seat[who].on) return;
     const char *name = who == net.seat ? "You" : names[r->m.who[who]];
@@ -976,7 +995,7 @@ static void draw_screen(void) {
             int tall = (items * 16 + 39) / 8 * 8, y = 84 - tall / 2;
             shade(0, 0, GW, GH, RGB(16, 24, 72), 24);
             box(16, y, 208, tall);
-            snprintf(t, sizeof t, leaving == 2 ? "Who can't play?" : leaving == 3 ? "%s" : mode >= FAR ? "Room code: %s" : "Menu", leaving == 3 ? names[pick_order[sure()->seat[person].cursor]] : code);
+            snprintf(t, sizeof t, leaving == 2 ? "Who can't play?" : leaving == 3 ? "%s" : leaving == 1 && goes_on() ? "The game goes on" : mode >= FAR ? "Room code: %s" : "Menu", leaving == 3 ? names[pick_order[sure()->seat[person].cursor]] : code); // 0150
             if (leaving == 1 && boss_sure() && !map_menu() && sure()->phase != LOBBY && !net.lost) ui_connections(sure(), y + 14); // 0150: the boss sees everyone's connection, instead of the title
             else text(120, y + 14, leaving == 4 ? question() : t, RED);
             y += 34;

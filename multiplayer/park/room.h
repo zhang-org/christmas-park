@@ -29,6 +29,7 @@
 #define IDLE_CABINET 3600 // 0148: frames without a button from the picker before someone else at the cabinet may hold A to go on for them (60 s)
 #define IDLE_BOSS 1800    // ... and from the boss on a screen that waits for them (30 s)
 #define IDLE_READY 3600   // ... the how-to and the teams screen when the boss is ready and waits for someone slow like everyone else (60 s)
+#define BOSS_KEEP 480     // 0150: frames the boss may be gone (after net.c's DROP, 2 s of silence: about 10 s in all) before the powers move on. A pause of theirs waits for them
 #define GHOST 3600        // frames a place on the park map stays after its Miyoo went silent (net.c frees it, 0148)
 #define GHOST_BREAK 36000 // ... and a place on a break (Seat.brk): 10 minutes, a Miyoo put down on a break may sleep and wake again
 enum { TAB_ALL, TAB_VERSUS, TAB_TEAMS, TAB_TOGETHER, TAB_ENDLESS, TABS };
@@ -74,6 +75,7 @@ typedef struct {
     int32_t gone, wait, pause, thaw, excuse; // who is silent (bits), for whom the game waits, who paused it (seat + 1), frames left of the 3-2-1 after it, frames in which being gone doesn't count
     int32_t news, news_who, news_at, news_by; // the last thing to tell everyone, about which character, and when. news_by: a second character ("Adam goes on for Charly")
     int32_t idle, idle_of;                   // 0148: frames without a button from whoever moves things on now (the picker at the cabinet, else the boss), and who that is (seat + 1)
+    int32_t boss_gone, boss_back;            // 0150: frames the boss has been gone (BOSS_KEEP); the boss who went on a break in this game (seat + 1): back, the powers are theirs again
     Walker walk[MAXP];
     Seat seat[MAXP];
     uint16_t last[MAXP];
@@ -104,6 +106,8 @@ int on_map(const Room *r, int p);              // p walks on the park map now: i
 int can_take(const Room *r, int p);            // 0148: p may hold A to go on for the picker or boss, who pressed nothing for a long time (CMD_TAKE)
 int parked(const Room *r, int p);              // p is a person who isn't in the game that is on, if any (net.c frees such a place after GHOST silent frames, 0148)
 int at_cabinet(const Room *r, int p);          // p stands in front of the game cabinet, facing it
+int room_new_game(const Room *r, int32_t *run, int32_t *phase); // 0150: a new game started since the last call (from the map into a how-to or the teams screen, or the next round after
+                                               // Play again or in Party Mode). run, phase: what the caller saw last, updated. core.c closes a menu left open then
 int room_fits(const Room *r, int choice);         // the room isn't too big for it: games that don't fit are gray in the list
 int again_fits(const Room *r);                 // a single game's results: "Play again" can be chosen, the room still fits the game
 int fit(const Room *r);                        // "here" for grid_list() in a room
