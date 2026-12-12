@@ -27,7 +27,8 @@ static void play(int frames, int buttons, int from) { // seats from "from" on pr
     while (r->phase == LOBBY && r->starting) { Row row = { .present = (1 << crowd) - 1, .away = away }; room_step(r, &row); } // "starts in 3...": wait the 3 seconds
 }
 static void cab(void) { for (int f = r->picker == 1 ? 2 : 0; f < 4; f++) { Row row = { .present = (1 << crowd) - 1, .in = { f == 0 ? BTN_UP : f == 2 ? BTN_A : 0 } }; room_step(r, &row); } } // the room starter faces down (0148): Up turns to the game cabinet, A opens it (0145)
-static void see(int seat) { net.seat = seat; hosting = net.hosting = !seat; net.status = NET_ON; where = ROOM; shot(); }
+static void sure_too(void) { net.base = *r; my_pause = in_game(r) && net.seat >= 0 && r->pause == net.seat + 1 ? 2 : 0; } // the START menu is drawn from what is certain (0150): here the same as the newest
+static void see(int seat) { net.seat = seat; hosting = net.hosting = !seat; net.status = NET_ON; where = ROOM; sure_too(); shot(); }
 static void open_room(int people, int g) { crowd = people; mode = NEAR; room_start(r, 7, g); play(60, 0, 0); cab(); } // everyone in the park, the room starter at the open cabinet
 static int find(int people, int kind) { for (int g = 0; g < game_count; g++) if (games[g]->max >= people && (kind == 3 ? games[g]->together : games[g]->teams == kind && !games[g]->together)) return g; return 0; } // kind 3: together
 static void ready(void) { while (r->phase == HOWTO) { play(50, BTN_A, 0); play(1, 0, 0); } }
@@ -60,7 +61,8 @@ static void waiting(void) { // decision 0127: pauses, lost connections, the host
     for (int g = 0; g < game_count; g++) { if (!strcmp(games[g]->name, "Ping Pong")) pong = g; if (!strcmp(games[g]->name, "Snow Fort")) snow = g; if (!strcmp(games[g]->name, "Snowball Dodge")) dodge = g; }
     to_play(2, pong, 120); away = 2; play(60, 0, 0); see(0); menu(1, 1); asked = DO_CPU; asked_who = 1; menu(4, 0); asked = DO_REMOVE; menu(4, 0); see(1);
     away = 0; play(30, 0, 0); see(1); net.lost = 1; see(1); menu(1, 0); asked = DO_LEAVE; menu(4, 0); net.lost = 0;
-    play(140, 0, 0); play(1, BTN_PAUSE, 1); see(0); see(1); menu(1, 0); set_at = SET_SOUND_VOLUME; menu(5, 0); set_at = 0; // Settings in a game: who you are only in the lobby, and the cursor skips it net.seat = 0; hosting = 1; menu(1, 0); play(1, BTN_GO, 0); play(140, 0, 0);
+    play(140, 0, 0); play(1, BTN_PAUSE, 0); see(0); see(1); menu(1, 0); set_at = SET_SOUND_VOLUME; menu(5, 0); set_at = 0; // only the boss pauses (0150). Settings in a game: who you are only in the lobby, and the cursor skips it
+    play(1, BTN_GO, 0); play(140, 0, 0);
     order = ORDER_CPU | 1; play(30, 0, 0); see(0); play(250, 0, 0); see(0); play(1, BTN_LEFT, 1); play(20, 0, 0); see(0);
     to_play(6, snow, 60); away = 2 | 8 | 16; play(30, 0, 0); see(0); order = ORDER_CPU | 1; play(1, 0, 0); order = ORDER_CPU | 3; play(1, 0, 0); order = ORDER_WITHOUT | 4; play(200, 0, 0); see(0); menu(1, 2); menu(2, 1); person = 2; menu(3, 0); away = 0;
     open_room(5, snow); away = 4; play(90, 0, 0); see(0); see(1); away = 0; // lobby, how-to, results
@@ -275,7 +277,7 @@ static void team_party_shots(void) {
     play(30, 0, 0); one(0, BTN_A); if (r->phase != TEAMS || r->seat[0].ready) printf("team party: started with 8 on a team\n"); see(0); see(4); // 0143: the host presses A, everyone sees why it won't start
     order = ORDER_GO; play(1, 0, 0); if (r->phase != TEAMS) printf("team party: the hold-to-go started with 8 on a team\n");
 }
-static int has_item(int act) { leaving = 1; build_menu(); leaving = 0; for (int i = 0; i < items; i++) if (item[i].act == act) return 1; return 0; }
+static int has_item(int act) { leaving = 1; sure_too(); build_menu(); leaving = 0; for (int i = 0; i < items; i++) if (item[i].act == act) return 1; return 0; }
 static void review_shots(void) { // Adam's answers to the review of 0145 (2026-12-12)
     printf("review: from screen %d\n", count + 1);
     int fort = named("Snow Fort");
@@ -314,7 +316,7 @@ static void away_shots(void) { // 0148: breaks, going on for someone who walked 
     if (!r->seat[2].stand || r->walk[2].sit < 1 || r->walk[2].sit > 3) printf("away: no bench for a break\n");
     one(1, BTN_A); one(3, BTN_A); one(4, BTN_A); play(40, 0, 0); see(1); // back: "NAME is back!"
     cab(); net.seat = 0; hosting = 1; menu(1, 0); menu(2, 0); person = 1; menu(3, 0); asked = DO_CPU; asked_who = 1; menu(4, 0); // the picker: put someone on a break
-    leaving = 1; cursor = 0; build_menu(); for (int i = 0; i < items; i++) if (item[i].act == DO_LEAVE) choose_item(DO_LEAVE, 0);
+    leaving = 1; cursor = 0; sure_too(); build_menu(); for (int i = 0; i < items; i++) if (item[i].act == DO_LEAVE) choose_item(DO_LEAVE, 0);
     if (leaving != 4 || cursor != 0) printf("away: Close the room didn't ask first, on No\n");
     see(0); leaving = 0; // "This ends the room for everyone."
     // The cabinet: the picker pressed nothing for a minute; someone at it may go on for them
@@ -328,8 +330,8 @@ static void away_shots(void) { // 0148: breaks, going on for someone who walked 
     r->seat[0].ready = 0; idle(IDLE_BOSS); see(1); ui_hold = 60; see(2); ui_hold = 0; if (r->phase != HOWTO) printf("away: the how-to went on by itself\n");
     // A pause: "Charly can go on", after 30 seconds "Hold A to go on"
     to_play(4, fort, 60); away = 8; play(20, 0, 0); see(1); idle(IDLE_BOSS); see(1); ui_hold = 30; see(2); ui_hold = 0; away = 0; play(30, 0, 0);
-    one(1, CMD_TAKE); play(200, 0, 0); play(1, BTN_PAUSE, 2); play(2, 0, 0); see(3); // a START pause: "Bo or Charly can go on"
-    play(1, BTN_GO, 2); play(150, 0, 0); one(3, CMD_BREAK); play(30, 0, 0); see(3); // in a game, on a break: "A CPU plays for you"
+    one(1, CMD_TAKE); play(200, 0, 0); one(r->boss, BTN_PAUSE); see(3); // a START pause, only by the boss (0150): "Charly can go on"
+    one(r->boss, BTN_GO); play(150, 0, 0); one(3, CMD_BREAK); play(30, 0, 0); see(3); // in a game, on a break: "A CPU plays for you"
     // The results and Party Mode's pages
     while (r->phase != RESULT) play(1, 0, 0); play(100, 0, 0); idle(IDLE_BOSS); see(2); ui_hold = 70; see(2); ui_hold = 0;
     open_room(3, PARTY); r->party = 0; play(1, BTN_A, 0); ready(); while (r->phase != RESULT) play(1, 0, 0); play(120, 0, 0); see(1); idle(IDLE_BOSS); see(1);
@@ -370,7 +372,50 @@ static void looks_shots(void) {
 }
 // 0147: the Park server. Join's four tabs (Direct is Far away's new name), the fourth way to open a room, its messages, and a room on the server:
 // nobody is its host, everyone has "Leave the room", and the boss may remove whoever is in seat 0
-static void server_see(int seat) { net.seat = seat; hosting = net.hosting = 0; net.status = NET_ON; where = ROOM; shot(); }
+static void server_see(int seat) { net.seat = seat; hosting = net.hosting = 0; net.status = NET_ON; where = ROOM; sure_too(); shot(); }
+static void pause_shots(void) { // 0150: only the boss pauses for everyone. Anyone else's START opens their own menu while the game goes on. The boss sees everyone's connection
+    int fort = named("Snow Fort");
+    to_play(6, fort, 60); net.bars = ~0u & ~(3u << 4) & ~(3u << 6) & ~(3u << 10) | 1u << 4 | 2u << 6; // seat 2 bad, seat 3 fair, seat 5 silent
+    net.seat = 1; hosting = 0; see(1); menu(1, 0); // a guest's START: their menu, the game goes on behind it (Back, Take a break, Settings, Leave)
+    see(2); see(3); // during the game everyone else sees only their own connection: seat 2 "You" with bad bars, seat 3 nothing
+    one(0, BTN_PAUSE); net.seat = 0; hosting = 1; menu(1, 0); // the boss's START: paused for everyone, and in its menu everyone's connection
+    see(1); // ... what the others see: "Adam paused the game", "Adam can go on"
+    net.bars = ~0u; net.seat = 0; hosting = 1; menu(1, 0); // everyone's good
+    one(0, BTN_GO); play(150, 0, 0); net.bars = ~0u & ~(3u << 4) | 1u << 4; see(0); // the boss sees the others' bad connection in the game too
+    to_play(10, named("Ping Pong"), 60); net.bars = ~0u & ~(3u << 6) & ~(3u << 14) | 1u << 6; one(0, BTN_PAUSE); net.seat = 0; hosting = 1; menu(1, 0); // 10 people: their faces fit
+    net.bars = ~0u; one(0, BTN_GO); play(30, 0, 0);
+    play(250, 0, 0); net.stalled = 1; see(3); net.stalled = 0; // a guest hears nothing for a moment and the game stands still: "You" and no bars at once, before "Waiting for the room"
+    printf("pause: from screen %d: the room's own Miyoo has bars, and the news when the boss changes\n", count + 1);
+    to_play(4, fort, 60); r->boss = 1; net.bars = ~0u & ~3u | 1u; one(1, BTN_PAUSE); net.seat = 1; hosting = 0; menu(1, 0); // 0150: a guest boss sees the room's own Miyoo with 1 bar (its Wi-Fi is the bad one)
+    net.bars = ~0u; one(1, BTN_GO); play(30, 0, 0);
+    r->news = 13; r->news_who = CHARLY; r->news_at = r->frame; see(2); // "Charly is the boss now"
+    r->news = 14; r->news_who = LILLIAN; r->news_by = ALYSSA; see(2); // "Lillian left, Alyssa is the boss": the widest names
+    r->news = 15; r->news_who = LILLIAN; r->news_by = ALYSSA; see(2); r->news = 0; // "Lillian on a break, Alyssa is boss"
+    net.seat = 2; hosting = 0; menu(1, 0); // someone else's START in a game: "The game goes on", "Back to the game"
+    int was_mode = mode; mode = SRV; play(30, 0, 0); net.lost = 1; see(1); too_old = 1; see(1); too_old = 2; see(1); too_old = 0; net.lost = 0; mode = was_mode; // a Park server room, lost: "Waiting for the room", then the service says the room is gone (0150), or that the server is off
+}
+// Adam's answers to the second audit (0150): "NAME has the menu open" in Ping Pong, the results with someone who left, the podium's "CPU helped"
+static void menus_rows(int frames, int mask, int a_at, int a_seat) { for (int f = 0; f < frames; f++) { Row row = { .present = (1 << crowd) - 1 }; for (int p = 0; p < crowd; p++) row.in[p] = mask >> p & 1 ? BTN_MENU : f == a_at && p == a_seat ? BTN_A : 0; room_step(r, &row); } }
+static void audit2_shots(void) {
+    int pong = named("Ping Pong"), clock_ = named("Stop the Clock"), hockey = named("Ice Hockey");
+    printf("second audit: from screen %d: Ping Pong's menu hints, results with someone who left, CPU helped\n", count + 1);
+    to_play(2, pong, 30); menus_rows(200, 3, -1, 0); see(0); see(1); // both menus open: whoever doesn't serve reads "NAME has the menu open"
+    menus_rows(1010, 3, -1, 0); see(0); see(1); // 20 s: "A CPU serves for NAME"
+    to_play(6, pong, 30); menus_rows(60, 1 << 3, 40, 0); see(1); // the pick screen: 0 picked 1, 3 has the menu open: 1 (not the boss) reads it
+    to_play(3, clock_, 30); crowd = 2; while (r->phase != RESULT) play(1, 0, 0); play(120, 0, 0); see(0); // Stop the Clock: seat 2 left during the game, still on the results
+    to_play(10, clock_, 30); crowd = 7; while (r->phase != RESULT) play(1, 0, 0); play(200, 0, 0); see(0); // 10, three left: two columns
+    to_play(6, hockey, 30); crowd = 5; while (r->phase != RESULT) play(1, 0, 0); crowd = 4; play(150, 0, 0); see(0); // teams: one left in the game, one on the results
+    open_room(6, PARTY); play(1, BTN_A, 0); // Party Mode's results with everyone's total: one left
+    while (r->phase != RESULT) { if (r->phase == HOWTO) ready(); if (r->phase == PLAY && crowd == 6 && r->m.tick > 300) crowd = 5; play(1, 0, 0); }
+    play(150, 0, 0); see(0);
+    open_room(4, PARTY); play(1, BTN_A, 0); // the podium: a CPU played for Charly (seat 1) on a break, and he won; seat 3 leaves the podium
+    while (r->phase != PODIUM) { if (r->phase == HOWTO) ready(); play(1, r->phase == RESULT && r->timer > 100 && r->timer % 2 ? BTN_A : 0, 0); }
+    for (int p = 0; p < 4; p++) r->seat[p].points = 20 - p * 3; r->seat[1].points = 25; r->seat[1].aided = 1; r->run += 5;
+    scores_party(r, 0); play(240, 0, 0); see(0); r->timer = 470; see(0); crowd = 3; play(2, 0, 0); r->timer = 650; see(0);
+    open_room(4, PARTY); r->party_teams = 1; one(0, BTN_A); r->phase = PODIUM; r->timer = 0; r->tally[0] = 3; r->tally[1] = 2; r->run += 299; // a Team Party: CPU helped two on the winning team
+    for (int p = 0; p < 4; p++) { r->seat[p].played = 1; r->seat[p].aided = !r->seat[p].side; }
+    scores_party(r, 0); r->timer = 470; see(0); r->timer = 650; see(0);
+}
 static void server_shots(void) {
     printf("server: from screen %d\n", count + 1);
     int fort = named("Snow Fort");
@@ -386,12 +431,12 @@ static void server_shots(void) {
     // a room on the server: the code in the park, seat 0 is a guest like anyone
     away = 0; open_room(4, fort); r->server = 1; mode = SRV; strcpy(code, "4747"); net.bars = ~0u & ~3u; server_see(0); server_see(1);
     net.seat = 0; hosting = 0; menu(1, 0); asked = DO_LEAVE; menu(4, 0); // "Leave the room", never "Close the room"
-    leaving = 1; build_menu(); for (int i = 0; i < items; i++) if (!strcmp(item[i].t, "Close the room")) printf("server: \"Close the room\" in a Park server room\n"); leaving = 0;
+    leaving = 1; sure_too(); build_menu(); for (int i = 0; i < items; i++) if (!strcmp(item[i].t, "Close the room")) printf("server: \"Close the room\" in a Park server room\n"); leaving = 0;
     to_play(4, fort, 60); r->server = 1; mode = SRV; net.bars = ~0u & ~3u; net.seat = 1; hosting = 0; r->boss = 1; play(1, BTN_PAUSE, 1); play(2, 0, 0); // the boss (seat 1) about seat 0
-    menu(1, 0); menu(2, 0); person = 0; menu(3, 0); leaving = 3; build_menu();
+    menu(1, 0); menu(2, 0); person = 0; menu(3, 0); leaving = 3; sure_too(); build_menu();
     int remove = 0; for (int i = 0; i < items; i++) remove |= item[i].act == DO_REMOVE && item[i].who == 0; leaving = 0;
     if (!remove) printf("server: the boss can't remove seat 0 in a Park server room\n");
-    r->server = 0; leaving = 3; build_menu(); for (int i = 0; i < items; i++) if (item[i].act == DO_REMOVE && item[i].who == 0) printf("server: seat 0 can be removed in a Miyoo host's room\n"); leaving = 0; r->server = 1;
+    r->server = 0; leaving = 3; sure_too(); build_menu(); for (int i = 0; i < items; i++) if (item[i].act == DO_REMOVE && item[i].who == 0) printf("server: seat 0 can be removed in a Miyoo host's room\n"); leaving = 0; r->server = 1;
     play(1, BTN_GO, 1); play(30, 0, 0); server_see(1); // seat 0's bad signal shows for the others
     r->server = 0; mode = NEAR; net.bars = ~0u;
 }
@@ -453,6 +498,6 @@ int main(int argc, char **argv) {
     for (int p = 0; p < 10; p++) r->seat[p].points = 3 + (p * 7) % 11;
     r->phase = PODIUM; r->timer = 400; see(8); see(0);
 done:
-    pingpong_shots(); park_shots(); away_shots(); extras_shots(); review_shots(); again_shots(); team_shots(); waiting(); wishes_shots(); looks_shots(); records_shots(); team_party_shots(); server_shots(); // pingpong_shots and looks_shots before records_shots: it dresses games (dressed[] holds 8)
+    pingpong_shots(); audit2_shots(); park_shots(); away_shots(); extras_shots(); review_shots(); again_shots(); team_shots(); waiting(); wishes_shots(); looks_shots(); records_shots(); team_party_shots(); server_shots(); pause_shots(); // pingpong_shots, audit2_shots and looks_shots before records_shots: it dresses games (dressed[] holds 8)
     printf("%d screens\n", count);
 }

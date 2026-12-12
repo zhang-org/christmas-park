@@ -3,9 +3,9 @@
 #define ROWS_MAX 35 // rows in one Down: 30 bytes each, so a packet stays under link.c's PIECE (1100 bytes) and is never cut up
 #define MAGIC 0x31504358u // "XCP1": change the number when the rules or packets change
 enum { HELLO = 1, INPUT, BYE, STATE, ROWS, FULL, OLD, OUT, LATER };
-typedef struct { uint32_t magic, version; uint8_t type, chr, count, delay; int32_t frame, have; int32_t lead; uint32_t id; uint16_t in[22]; } Up; // in: the last count frames, oldest first (22 is 0.37 s, more than LATE_MAX + DELAY_MAX). HELLO with count 1: they lost us and try again by themselves. Keep its size, or an older version isn't told to update
+typedef struct { uint32_t magic, version; uint8_t type, chr, count, delay; int32_t frame, have; int32_t since; uint32_t id; uint16_t in[22]; } Up; // in: the last count frames, oldest first (22 is 0.37 s, more than LATE_MAX + DELAY_MAX). since: their first frame after the last copy of the game they took (0150). HELLO with count 1: they lost us and try again by themselves. Keep its size, or an older version isn't told to update
 typedef struct { uint32_t magic, version; uint8_t type, seat, count, delay; int32_t frame, final, first, lead, hash_frame; uint32_t hash, bars; Row rows[64]; } Down;
-typedef struct { uint32_t magic, version; uint8_t type, seat, pad[2]; int32_t frame, host_frame; Room room; } State;
+typedef struct { uint32_t magic, version; uint8_t type, seat; uint16_t since; int32_t frame, host_frame, taken; Room room; } State; // since, taken (0150): their own frames the host took, up to taken, after their copy at since (low 16 bits). taken fills what was padding: the size stays
 _Static_assert(sizeof(Up) == 72, "an older version must still be told to update");
 _Static_assert(offsetof(Down, rows) + ROWS_MAX * sizeof(Row) <= 1100, "one piece");
 
@@ -22,6 +22,7 @@ static uint32_t version(void) { // both sides need the same games
 }
 uint32_t net_version(void) { return version(); }
 static Row *row(Net *n, int f) { return &n->rows[f & (HISTORY - 1)]; }
+static int32_t screen_of(const Room *r, int p) { return on_map(r, p) ? -1 : (r->run & 0xFFFFFF) * 8 + r->phase; } // what p sees: the park map, or a screen of a game (0150 fixer: late taps never go on to the next one)
 static int first(const Net *n) { return !n->server; } // the first seat a guest gets: 1, as a Miyoo host sits in seat 0. On a Park server 0
 
 // Anyone whose buttons for a frame haven't arrived keeps holding what they held before.
@@ -54,6 +55,7 @@ static void advance(Net *n, int target) { // plays up to (not including) frame t
         Row r = guess(n, n->basef); // certain by now
         if (n->basef >= n->livef || !same(&r, &n->used[n->basef & (HISTORY - 1)])) n->dirty = 1;
         if (n->basef % 30 == 0) n->hash[n->basef & (HISTORY - 1)] = hash_of(&n->base);
+        { int k = n->basef & (HISTORY - 1); n->screen[k] = (n->base.run & 0xFFFFFF) * 8 + n->base.phase; n->screen_map[k] = 0; for (int p = 0; p < MAXP; p++) n->screen_map[k] |= on_map(&n->base, p) << p; } // what was on when this frame's buttons were pressed (in_order())
         room_step(&n->base, &r);
         n->basef++;
     }
@@ -124,6 +126,75 @@ static int seat_of(Net *n, int from, const Up *u) {
     }
     return NEW;
 }
+// 0150: buttons that come too late are dropped, so a hiccup never holds up the others. But a request (net_ask: START, a command, a wish...) that comes too late
+// goes into the first frame that isn't certain yet, once: newly (after a frame without it, if the frame before has it already), so the room acts on it once.
+// Letting go of a request too: the frames that come too late are guessed from the last ones known, and must not go on repeating it
+static void carry(Net *n, int p, int v, int was) {
+    int f = n->final + 1;
+    if (f <= n->peer[p].joined + 1) return;
+    if (n->peer[p].q_at == f) f++; // unqueue() put a late tap there
+    if (v <= GAME_KEYS) { if (!(row(n, f)->known >> p & 1)) { row(n, f)->in[p] = v; row(n, f)->known |= 1 << p; } (void)was; return; } // let go of a request: the guesses don't repeat it any more
+    if (row(n, f - 1)->in[p] == v) { row(n, f)->in[p] = 0; row(n, f)->known |= 1 << p; f++; }
+    row(n, f)->in[p] = v; row(n, f)->known |= 1 << p;
+    n->carried++;
+}
+// 0150: outside a running game (the park map, the cabinet, the how-to, the teams screen, the results, Party Mode's pages, and anyone on the map while a game is on)
+// a button that comes too late is never lost either: a moment later is better than never. In a game late buttons are still dropped, so it stays fair
+static int taps(const Room *r, int p) { return !(r->phase == COUNT || r->phase == PLAY) || on_map(r, p); }
+static void unqueue(Net *n, int f) { // the frame f becomes certain now: the late buttons go in, one change a frame, in the order they were pressed
+    Row *o = row(n, f), *b = row(n, f - 1);
+    for (int p = first(n); p < MAXP; p++) {
+        struct Peer *q = &n->peer[p];
+        if (!q->used || (!q->qn && f > q->q_f) || q->q_at == f) continue; // q_at: once a frame (it may wait for someone else's buttons)
+        if (q->qn && q->q_screen != screen_of(&n->base, p)) { q->qn = 0; q->q_last = 0; } // the screen changed since they pressed them (Adam, 0150): a tap on the results never skips the next how-to
+        if (!(o->present >> p & 1)) { q->qn = 0; q->q_f = -1; continue; }
+        if (o->known >> p & 1 && o->in[p] > GAME_KEYS) continue; // a request (carry()) goes first
+        int before = b->in[p], v;
+        if (!q->qn) v = q->q_last; // the rest of the frames that went this way: as the last one
+        else {
+            int newly = q->q[0] & ~q->q_was[0] & 63;
+            if (before <= GAME_KEYS && before & newly) v = before & ~newly; // the frame before holds it already (a guess): let go for one frame, so it is a new press
+            else { v = q->q_last = q->q[0]; q->qn--; memmove(q->q, q->q + 1, q->qn * sizeof *q->q); memmove(q->q_was, q->q_was + 1, q->qn * sizeof *q->q_was); n->carried++; }
+        }
+        o->in[p] = v; o->known |= 1 << p; q->q_at = f;
+    }
+}
+// Their frames one after another, as they pressed them, also when a packet overtook an older one on the way (a phone's hotspot that stalls sends them all at once).
+// A frame that came too late (the room decided it already) only counts when it starts or ends a request (carry()), or outside a running game (the queue, unqueue())
+static void in_order(Net *n, int seat, int tap) {
+    struct Peer *p = &n->peer[seat];
+    if (p->copying) return; // 0150: a copy of the game is on its way: their frames wait. If they take it, they send again what we didn't take (joiner_receive()); if not, they go in after all
+    for (;;) {
+        int f = p->raw_f + 1, k = f % RAW;
+        if (p->pend_f[k] != f) { // a frame is missing: wait a moment for an older packet, then go on without it
+            int newer = 0;
+            for (int j = 0; j < RAW; j++) newer |= p->pend_f[j] > f;
+            if (!newer) { if (p->gap > 0) p->gap = 0; return; }
+            if (!p->gap) p->gap = n->clock + 1;
+            if (p->gap > 0 && n->clock + 1 - p->gap < GAP) return; // below 0: at once, see host_receive()
+            while (p->pend_f[(p->raw_f + 1) % RAW] != p->raw_f + 1) p->raw_f++;
+            if (p->gap > 0) p->gap = 0;
+            continue;
+        }
+        if (p->gap > 0) p->gap = 0;
+        int v = p->pend[k], was = p->raw, edge = v != was;
+        p->raw = v; p->raw_f = f;
+        if (f <= p->joined) continue;
+        if (tap && (f <= n->final || p->qn || f <= p->q_f) && v <= GAME_KEYS && was <= GAME_KEYS) { // 0150: late outside a game (or after one that was): in order, a moment later
+            if (edge) {
+                if (!p->qn) { int h = f < n->basef && f > n->basef - HISTORY ? f & (HISTORY - 1) : -1; p->q_screen = h < 0 ? screen_of(&n->base, seat) : n->screen_map[h] >> seat & 1 ? -1 : n->screen[h]; } // the screen they pressed it on
+                if (p->qn == TAPS) p->qn--;
+                p->q[p->qn] = v; p->q_was[p->qn++] = was;
+            }
+            p->q_f = f;
+            continue;
+        }
+        if (f <= n->final) { if (edge && (v > GAME_KEYS || was > GAME_KEYS)) carry(n, seat, v, was); continue; } // 0150: a request (or letting go of one) is never dropped for being late
+        if (!tap || f >= n->livef + 100 || f <= p->q_f) continue; // in a game host_receive() put it in already
+        Row *r = row(n, f);
+        if (!(r->known >> seat & 1)) { r->in[seat] = v; r->known |= 1 << seat; }
+    }
+}
 static void host_receive(Net *n, int from, const Up *u) {
     int free = -1; // the seat for someone new, -1: none
     Down d;
@@ -147,7 +218,7 @@ static void host_receive(Net *n, int from, const Up *u) {
         // a seat someone just left stays empty until everyone has seen them go
         if (free >= 0 && row(n, n->livef - 1)->present >> free & 1) return;
         if (free < 0) { fill_down(&d, FULL, 0); n->send(n->ctx, from, &d, offsetof(Down, rows)); return; } // only 10 is full: never because of the game (0145)
-        n->peer[free] = (struct Peer){ .used = 1, .addr = from, .id = u->id, .chr = u->chr, .heard = n->clock, .frame = -1, .have = -1, .want_state = 1, .last_state = -99, .joined = n->livef };
+        n->peer[free] = (struct Peer){ .used = 1, .addr = from, .id = u->id, .chr = u->chr, .heard = n->clock, .frame = -1, .have = -1, .want_state = 1, .last_state = -99, .joined = n->livef, .raw_f = -1 };
         return;
     }
     struct Peer *p = &n->peer[seat];
@@ -159,17 +230,27 @@ static void host_receive(Net *n, int from, const Up *u) {
     if (u->type != INPUT || u->count > sizeof u->in / sizeof u->in[0]) return;
     p->heard = n->clock;
     if (u->delay > DELAY_MAX) return;
-    if (u->frame - u->delay > p->frame) { p->frame = u->frame - u->delay; p->lead = u->lead; }
+    if (u->frame - u->delay > p->frame) p->frame = u->frame - u->delay;
     if (u->have == -2) { n->differ += !p->want_state; p->want_state = 1; } // their game differs from ours
-    else if (u->have > p->have || p->want_state) { p->have = u->have; p->want_state = 0; }
+    else if ((u->since >= p->copy_f || u->have >= p->copy_f) && (u->have > p->have || p->want_state)) { p->have = u->have; p->want_state = p->copying = 0; } // 0150: not a packet sent before they had a copy we
+                                                                                                                                    // sent: it would ask for another at once, and on a slow connection they took one copy after the other
+    if (u->have >= 0 && !p->want_state) p->trip[clampi((n->final - u->have) / 2, 0, 31)]++; // how old the newest rows they have are: the way there and back (measure())
+    int tap = taps(&n->base, seat), now = u->since >= p->since; // base: the frames that become certain next. now: not a packet from before their last copy of the game
+    if (u->since > p->since) { // they took a copy of the game: their frames start again there. What we hadn't taken (in_order() waits while a copy is on its way) they send again after it
+        p->since = u->since; p->raw_f = u->since - 1; p->gap = 0;
+        for (int j = 0; j < RAW; j++) p->pend_f[j] = -1;
+    }
+    if (now && !p->copying && u->frame - p->raw_f > RAW - 8) p->raw_f = u->frame - u->count; // far ahead (they were away): in order from here
     for (int i = 0; i < u->count; i++) {
         int f = u->frame - u->count + 1 + i;
+        if (now && f >= p->since && f > p->raw_f && f - p->raw_f < RAW) { p->pend[f % RAW] = u->in[i]; p->pend_f[f % RAW] = f; } // for in_order()
         if (f <= n->final) { if (i == u->count - 1) n->late++; continue; }
-        if (f >= n->livef + 100 || f <= p->joined) continue;
+        if (tap || f >= n->livef + 100 || f <= p->joined || f <= p->q_f) continue; // outside a running game in_order() puts them in, in order. q_f: unqueue() fills those frames
         Row *r = row(n, f);
         if (r->known >> seat & 1) continue;
         r->in[seat] = u->in[i]; r->known |= 1 << seat;
     }
+    in_order(n, seat, tap);
 }
 
 static void joiner_receive(Net *n, const void *data, int size) {
@@ -180,7 +261,21 @@ static void joiner_receive(Net *n, const void *data, int size) {
     if (n->status == NET_JOINING && d->type == LATER) { n->later = 1; return; } // the room is there: keep knocking, without "Couldn't join"
     if (d->type == STATE && size == sizeof(State)) {
         const State *s = data;
-        if (n->status == NET_ON && n->final >= s->frame && !n->stalled && !n->lost && n->resyncs >= 0) return; // an old copy
+        // 0150: a Park server that restarted (a Fly.io move or crash) starts the room again from its opener's ticket, at frame 0: its first copy for us has since 0, and
+        // its frames are far behind the ones we knew. No copy from the same room is ever that old (2 s), so this is a new room: take it like the first copy on joining
+        int restarted = n->status == NET_ON && n->base.server && s->since == 0 && s->host_frame + DROP < n->host_frame;
+        if (restarted) { n->asks = n->ask_for = n->ask_gap = n->ask_last = n->keys_qn = n->later = 0; memset(n->own, 0, sizeof n->own); } // requests and taps were for the room that is gone
+        else if (n->status == NET_ON && n->final >= s->frame && !n->stalled && !n->lost && n->resyncs >= 0) return; // an old copy
+        else if (n->status == NET_ON && n->seat == s->seat && s->since != (uint16_t)n->since) return; // 0150: sent before the host heard we took the last one: it may have taken our frames after that one since, and we'd send them twice. If we need one, one comes
+        if (!restarted && n->status == NET_ON && n->seat == s->seat && taps(&s->room, s->seat)) { // 0150: our taps the host hadn't taken go again, in order, after the copy
+            int from = n->since, was = n->keys_base; // keys_base: what the host has when it took none of these frames
+            if (s->taken >= n->since && s->taken <= n->filled) { from = s->taken + 1; was = n->keys_base = n->own[s->taken & (HISTORY - 1)]; }
+            int again[TAPS], k = 0;
+            for (int f = from > n->filled - HISTORY + 2 ? from : n->filled - HISTORY + 2; f <= n->filled; f++) { int v = n->own[f & (HISTORY - 1)]; if (v != was && k < TAPS) again[k++] = was = v; }
+            if (k + n->keys_qn > TAPS) n->keys_qn = TAPS - k;
+            if (k && !n->keys_qn) n->keys_screen = screen_of(&n->base, s->seat); // pressed before this copy: our certain game from then says on which screen
+            memmove(n->keys_q + k, n->keys_q, n->keys_qn * sizeof *n->keys_q); memcpy(n->keys_q, again, k * sizeof *again); n->keys_qn += k;
+        }
         n->base = s->room; n->basef = s->frame; n->final = s->frame - 1; n->dirty = 1;
         n->seat = s->seat; n->newest = s->frame - 1; n->host_frame = s->host_frame; n->drift = s->frame - s->host_frame; memset(n->hash, 0, sizeof n->hash); n->next_fix = n->clock + 30;
         for (int f = s->frame; f < s->frame + HISTORY; f++) memset(row(n, f), 0, sizeof(Row));
@@ -192,15 +287,18 @@ static void joiner_receive(Net *n, const void *data, int size) {
         for (int p = 0; p < MAXP; p++) before->present |= (s->room.seat[p].on && !s->room.seat[p].cpu) << p;
         before->away = s->room.gone;
         if (n->resyncs < 0) n->resyncs = -n->resyncs;
-        n->stalled = 0;
+        n->stalled = 0; n->ask_copy = n->asks > 0; // 0150: the rows of a request on its way may be inside the copy
+        n->since = s->frame; // our frames start again here: the host puts them in order from here (in_order())
+
         n->status = NET_ON;
         return;
     }
     if (d->type != ROWS || n->status != NET_ON || size < (int)offsetof(Down, rows) + d->count * (int)sizeof(Row) || d->count > 64) return;
     if (d->first > n->final + 1) return; // a hole: the host sends it again
+    int room_for = n->livef + 120 < n->basef + HISTORY - 60 ? n->livef + 120 : n->basef + HISTORY - 60; // 0150: joiner_tick() clears the row livef + 120 for reuse: one we keep must come before it
     for (int i = 0; i < d->count; i++) {
         int f = d->first + i;
-        if (f <= n->final || f >= n->basef + HISTORY - 60) continue;
+        if (f <= n->final || f >= room_for) continue;
         Row *r = row(n, f), in = d->rows[i];
         if (f > d->final) { // not certain yet: keep our own buttons, and what we knew already
             for (int p = 0; p < MAXP; p++) if ((r->known & ~in.known) >> p & 1) { in.in[p] = r->in[p]; in.known |= 1 << p; }
@@ -210,6 +308,7 @@ static void joiner_receive(Net *n, const void *data, int size) {
         if (f > n->newest) n->newest = f;
     }
     int sure = d->final < d->first + d->count - 1 ? d->final : d->first + d->count - 1;
+    if (sure >= room_for) sure = room_for - 1; // the rest comes again
     if (sure > n->final) n->final = sure;
     if (d->frame >= n->host_frame) { n->delay = d->delay > DELAY_MAX ? DELAY_MAX : d->delay; n->bars = d->bars; n->host_frame = d->frame; n->host_lead = d->lead; n->drift += ((n->livef + 2 - d->frame - d->lead) / 2.0f - n->drift) / 16; } // + 2: in step with the host. Without it we were a frame ahead, and saw the host's buttons a frame later than the host saw ours
     // Is our game still the same as the host's? If not, ask for a copy.
@@ -234,6 +333,7 @@ static void own_buttons(Net *n, int f, int buttons) { // the frames up to f + de
     for (int k = n->filled + 1 > f ? n->filled + 1 : f; k <= f + n->delay; k++) {
         Row *r = row(n, k);
         if (k > n->final) { r->in[n->seat] = buttons; r->known |= 1 << n->seat; }
+        n->own[k & (HISTORY - 1)] = buttons; // also when the room decided that frame already: see joiner_tick()
         n->filled = k;
     }
 }
@@ -254,6 +354,21 @@ static void measure(Net *n, int f) { // how old are people's newest buttons, 85%
             n->bars = (n->bars & ~(3u << p * 2)) | (uint32_t)(v < 6 ? 3 : v < 11 ? 2 : 1) << p * 2;
         }
         if (q->slow > worst) worst = q->slow;
+    }
+    if (!n->server && n->clock % 30 == 0) { // 0150: the Miyoo running the room has bars too: from how old the rows its guests have are, there and back.
+        int best = -1, any = 0, heard = 0;    // The best guest's: when the room's own Wi-Fi is bad, everyone's is slow; when only one guest's is, the others' are quick
+        for (int p = first(n); p < MAXP; p++) {
+            struct Peer *q = &n->peer[p];
+            int all = 0, sum = 0, v = 0;
+            if (!q->used) continue;
+            any = 1;
+            for (int i = 0; i < 32; i++) all += q->trip[i];
+            for (; v < 31 && (sum += q->trip[v]) * 100 < all * 85; v++) {}
+            for (int i = 0; i < 32; i++) q->trip[i] = q->trip[i] * 3 / 4;
+            if (all && n->clock - q->heard <= 30 && !q->want_state) { heard++; if (best < 0 || v < best) best = v; }
+        }
+        if (heard == 1) best = -1; // 0150 (second audit): two Miyoos only: one slow guest can't tell whose Wi-Fi it is, so the room's own Miyoo keeps full bars (only the guest's drop)
+        if (best >= 0 || !any || heard == 1) n->bars = (n->bars & ~3u) | (uint32_t)(best < 0 || best < 6 ? 3 : best < 11 ? 2 : 1); // in 2-frame steps: the way there and back is twice one guest's age
     }
     if (n->clock % 30) return;
     int want = clampi(worst - (in_game(&n->live) ? 1 : 3), 0, DELAY_MAX); // correcting 3 frames is hardly visible in a menu, but in a ball game the ball and the others jump
@@ -291,6 +406,7 @@ static void host_tick(Net *n, int buttons) {
     while (n->final < f) { // which frames are certain?
         Row *o = row(n, n->final + 1);
         int missing = 0;
+        unqueue(n, n->final + 1);
         for (int p = first(n); p < MAXP; p++) if ((o->present & ~o->known) >> p & 1 && n->peer[p].used && n->clock - n->peer[p].heard < 30) missing = 1;
         if (missing && f - (n->final + 1) < n->cut) break;
         Row g = guess(n, n->final + 1);
@@ -305,13 +421,15 @@ static void host_tick(Net *n, int buttons) {
     for (int p = first(n); p < MAXP; p++) {
         struct Peer *q = &n->peer[p];
         if (!q->used) continue;
-        if (q->have >= 0 && q->have < f - 110) q->want_state = 1; // too far behind to catch up with buttons alone
+        if (q->have >= 0 && q->have < f - 110 && q->steady > 20) q->want_state = 1; // too far behind to catch up with buttons alone. 0150: only once we hear them steadily again: after a stall their old packets come all at once, and told us they were behind when they weren't (a copy every few seconds on a hotspot)
         if (q->want_state) {
-            if (n->clock - q->last_state < (q->away && !q->steady && n->clock - q->knock > 30 ? 120 : 30)) continue;
+            if (n->clock - q->last_state < (q->away && !q->steady && n->clock - q->knock > 30 ? 120 : q->copying && q->since > 0 ? 60 : 30)) continue; // 0150: a copy on its way gets a second before the next: on a slow link the answer takes longer than half a second. Someone joining gets them as before
             static State s;
             memset(&s, 0, offsetof(State, room));
             s.magic = MAGIC; s.version = version(); s.type = STATE; s.seat = p; s.frame = n->basef; s.host_frame = f; s.room = n->base;
+            s.since = (uint16_t)q->since; s.taken = q->raw_f;
             q->last_state = n->clock; q->have = n->basef - 1; n->copies++;
+            if (!q->copying) { q->copying = 1; q->copy_f = n->basef; } // the first copy of these: any of them will do
             n->send(n->ctx, q->addr, &s, sizeof s);
             continue;
         }
@@ -319,18 +437,31 @@ static void host_tick(Net *n, int buttons) {
         Down d;
         fill_down(&d, ROWS, p);
         d.frame = f + 1; d.final = n->final; d.first = q->have + 1; d.lead = f + 1 - (q->frame + 1);
+        if (d.first <= f + 120 - HISTORY) { q->want_state = 1; continue; } // 0150: those rows are gone (the row f + 120 reuses their place, see above): a copy of the game. Sending them gave the old copy they took on a stalling hotspot rows of zeros, and the game went apart
         d.delay = n->delay; d.bars = n->bars;
-        int count = n->filled - q->have;
+        q->flip = (q->flip + 1) & 3; // 0150: when more rows are on their way than one packet holds, three packets of four go on where the one before stopped (a slow connection:
+        if (q->flip && n->filled - d.first >= ROWS_MAX && q->chain >= d.first && q->chain < n->filled && q->chain - d.first < HISTORY / 2) d.first = q->chain + 1; // only ROWS_MAX rows each time they answer was too few, they fell behind and needed copies of the game)
+        int count = n->filled - d.first + 1;
         if (count > ROWS_MAX) count = ROWS_MAX;
         if (count < 0) count = 0;
         d.count = count;
         for (int i = 0; i < count; i++) d.rows[i] = *row(n, d.first + i);
+        q->chain = d.first + count - 1;
         int h = (n->basef - 1) / 30 * 30;
         d.hash_frame = h; d.hash = n->hash[h & (HISTORY - 1)];
         n->send(n->ctx, q->addr, &d, offsetof(Down, rows) + count * sizeof(Row));
     }
 }
 
+static void keep_key(Net *n, int buttons, int writes) { // 0150: outside a running game a change of the buttons that no frame takes now (this Miyoo stands still, or lost the room for a moment) waits its turn
+    if (buttons > GAME_KEYS) return;
+    if ((!writes || n->keys_qn) && n->seat >= 0 && taps(&n->live, n->seat) && buttons != n->keys_was) { // after the ones waiting
+        if (!n->keys_qn) n->keys_screen = screen_of(&n->live, n->seat);
+        if (n->keys_qn == TAPS) n->keys_qn--;
+        n->keys_q[n->keys_qn++] = buttons;
+    }
+    n->keys_was = buttons;
+}
 static void joiner_tick(Net *n, int buttons) {
     Up u;
     if (n->status == NET_JOINING) {
@@ -342,6 +473,7 @@ static void joiner_tick(Net *n, int buttons) {
     n->steady = silent < 15 ? n->steady + (silent < 4) : 0;
     if (silent > DROP) n->lost = 1; else if (n->steady > STEADY) n->lost = 0;
     if (n->lost && !n->steady) { // keep knocking, for as long as it takes
+        keep_key(n, buttons, 0);
         if (n->clock % 12 == 0) { fill_up(n, &u, HELLO); u.count = 1; n->send(n->ctx, 0, &u, sizeof u); }
         return;
     }
@@ -350,6 +482,12 @@ static void joiner_tick(Net *n, int buttons) {
     else if (n->clock > n->next_fix && (n->drift > 0.8f || n->drift < -0.8f)) { steps = n->drift > 0 ? 0 : 2; n->drift += steps - 1; n->next_fix = n->clock + 12; }
     n->stalled = n->livef + steps > n->final + AHEAD;
     if (n->stalled) steps = 0;
+    if (buttons <= GAME_KEYS) { // 0150: outside a running game, taps while this Miyoo stands still (it heard nothing for a while) go out when it goes on, in order, instead of never
+        int writes = steps && n->filled < n->livef + steps - 1 + n->delay; // own_buttons() puts them in a frame now (not when the delay just got shorter: it skips a turn)
+        keep_key(n, buttons, writes);
+        if (n->keys_qn && n->keys_screen != screen_of(&n->live, n->seat)) n->keys_qn = 0; // the screen changed since: they were for the one before
+        if (writes && n->keys_qn) { buttons = n->keys_q[0]; memmove(n->keys_q, n->keys_q + 1, --n->keys_qn * sizeof *n->keys_q); } // one change a frame, the newest last
+    }
     for (int i = 0; i < steps; i++) {
         own_buttons(n, n->livef + i, buttons);
         memset(row(n, n->livef + i + 120), 0, sizeof(Row));
@@ -357,15 +495,58 @@ static void joiner_tick(Net *n, int buttons) {
     advance(n, n->livef + steps);
     if (n->clock % send_every(n)) return;
     fill_up(n, &u, INPUT);
-    u.frame = n->filled; u.delay = clampi(n->filled - (n->livef - 1), 0, DELAY_MAX); u.have = n->resyncs < 0 ? -2 : n->final; u.lead = n->livef - n->host_frame;
-    int count = u.frame - n->final;
-    u.count = clampi(count, 0, sizeof u.in / sizeof u.in[0]);
-    for (int i = 0; i < u.count; i++) u.in[i] = row(n, u.frame - u.count + 1 + i)->in[n->seat];
+    u.frame = n->filled; u.delay = clampi(n->filled - (n->livef - 1), 0, DELAY_MAX); u.have = n->resyncs < 0 ? -2 : n->final; u.since = n->since;
+    int count = u.frame - n->final, most = sizeof u.in / sizeof u.in[0];
+    if (n->seat >= 0 && taps(&n->live, n->seat)) count = most; // 0150: outside a running game also the frames the room decided already (it guessed ours): the room still takes a tap in them, a moment later
+    u.count = clampi(count, 0, u.frame + 1 < most ? u.frame + 1 : most);
+    for (int i = 0; i < u.count; i++) u.in[i] = n->own[(u.frame - u.count + 1 + i) & (HISTORY - 1)];
     n->send(n->ctx, 0, &u, sizeof u);
+}
+
+void net_ask(Net *n, int value) {
+    if (value <= GAME_KEYS || value > 0xFFFF || n->seat < 0) return; // a game's buttons go as they are; the Park server has no seat
+    if (n->asks == ASKS) n->asks--; // never happens: a person presses less than one request a frame. The newest wins
+    n->ask[n->asks++] = value;
+}
+int net_asking(const Net *n, int value) { for (int i = 0; i < n->asks; i++) if (!value || n->ask[i] == value) return 1; return 0; }
+int net_asked(const Net *n) { return n->asks ? n->ask[n->asks - 1] : 0; }
+static int took(const Net *n) { // the room acted on the first request, the same on every Miyoo
+    int v = n->ask[0], f = n->ask_from > n->final - 60 ? n->ask_from : n->final - 60, wish = v >= BTN_WISH && !IS_CMD(v); // a certain row moves on by 35 at most at once; older rows may be cleared for reuse
+    if (n->ask_copy && n->base.last[n->seat] == v && (v != n->ask_last || n->basef > n->ask_from)) return 1; // a copy of the whole game came instead of the rows: the room's last buttons from us say it.
+                                                                                                            // The same request as the one before: only a copy made after our first frame of this one, or it is the one before's
+    if (n->ask_copy && wish && n->base.seat[n->seat].wish == (v == NO_WISH ? 0 : ((v & 31) | (v & 32 ? ENDLESS : 0)) + 1)) return 1; // ... or the wish it has (the room forgets a wish's buttons)
+    for (; f <= n->final; f++) if (row((Net *)n, f)->in[n->seat] == v && (wish || row((Net *)n, f - 1)->in[n->seat] != v)) return 1; // a certain row has it newly (a wish counts on every frame)
+    return 0;
+}
+static int let_go(const Net *n) { // the same request again: only once a certain row has our seat without it, or the room would see no change (Room.last)
+    int f = n->ask_last_f + 1 > n->final - 60 ? n->ask_last_f + 1 : n->final - 60;
+    if (n->ask_copy) { // a copy of the whole game came: the rows before it were cleared, so only the copy (Room.last) and the rows after it say whether the room saw it let go
+        if (n->base.last[n->seat] != n->ask_last) return 1;
+        if (f < n->basef) f = n->basef;
+    }
+    for (; f <= n->final; f++) if (row((Net *)n, f)->in[n->seat] != n->ask_last) return 1;
+    return 0;
+}
+static int asking(Net *n, int buttons) { // what this Miyoo sends now
+    if (n->seat < 0 || n->status != NET_ON) n->asks = n->ask_for = n->ask_gap = n->ask_last = 0;
+    if (n->asks && n->ask_for > 0 && (took(n) || n->ask_for >= ASK_MAX)) { // done: the next
+        n->ask_last = n->ask[0]; n->ask_last_f = n->filled;
+        memmove(n->ask, n->ask + 1, --n->asks * sizeof *n->ask);
+        n->ask_for = n->ask_copy = 0; n->ask_gap = 2;
+    }
+    if (n->ask_gap) { n->ask_gap--; return buttons; }
+    if (!n->asks) return buttons;
+    int cut_off = !n->hosting && (n->lost || n->stalled); // nothing goes out now: the time isn't counted, so a request made just before a long cut still gets there (ASK_MAX bounds only a room that hears us)
+    if (n->ask_for <= 0 && n->ask[0] == n->ask_last && !let_go(n)) { if (cut_off || --n->ask_for > -ASK_MAX) return buttons; } // ask_for counts the wait below 0
+    if (n->ask_for < 0) n->ask_for = 0;
+    if (!n->ask_for) n->ask_from = n->filled + 1; // the first frame that gets it
+    if (!cut_off || !n->ask_for) n->ask_for++;
+    return n->ask[0];
 }
 
 void net_tick(Net *n, int buttons) {
     n->clock++;
+    buttons = asking(n, buttons);
     if (n->hosting) host_tick(n, buttons);
     else if (n->status == NET_JOINING || n->status == NET_ON) joiner_tick(n, buttons);
 }

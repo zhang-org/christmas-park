@@ -6,7 +6,8 @@
 #   far.sh server-status             -> $run/far: "on" and the rooms open there, or "off" (Park server, decision 0147)
 #   far.sh server-host               -> $run/far: code, ticket, the server's address "ip:port"
 #   far.sh server-join CODE          -> $run/far: ticket, the server's address
-# For the Park server commands $run/farstatus gets "off" when the server is off, "none" when there's no such room.
+#   far.sh server-renew CODE TICKET  -> $run/far: a fresh opener ticket, the server's address. TICKET: the opener's own (version 26, decision 0150)
+# For the Park server commands $run/farstatus gets "off" when the server is off, "none" when there's no such room (or it is older than its 6 hours).
 # $run/farstatus gets "ok" or "fail". far.cfg has the service's address and the family key; it isn't in git.
 run=${PARK_RUN:-/tmp/park}; dir=$(cd "$(dirname "$0")" && pwd); sys=/mnt/SDCARD/.tmp_update
 unset LD_PRELOAD
@@ -25,10 +26,11 @@ case $1 in
 host) ask host > $run/far.new && mv $run/far.new $run/far && echo ok > $run/farstatus || echo fail > $run/farstatus ;;
 join) ask join -d "code=$2&ip=$3" > $run/far.new && mv $run/far.new $run/far && echo ok > $run/farstatus || echo fail > $run/farstatus ;;
 server-status) ask server/status > $run/far.new && mv $run/far.new $run/far && echo ok > $run/farstatus || echo fail > $run/farstatus ;;
-server-host|server-join)
+server-host|server-join|server-renew)
     # without -f, to tell "off" (503) and "no such room" (404) from no internet
-    http=$($curl -4 -s -m 12 -o $run/far.new -w '%{http_code}' -X POST -H "X-Park-Key: $FAMILY_KEY" -d "code=$2" "$PARK_URL/server/${1#server-}")
-    case $http in 200) mv $run/far.new $run/far; echo ok ;; 503) echo off ;; 404) echo none ;; *) echo fail ;; esac > $run/farstatus ;;
+    http=$($curl -4 -s -m 12 -o $run/far.new -w '%{http_code}' -X POST -H "X-Park-Key: $FAMILY_KEY" -d "code=$2&ticket=$3" "$PARK_URL/server/${1#server-}")
+    # 404 is "none" only when it says "no such room": a service from before server-renew answers that path with a plain "no" (404), which is no reason to say the room is too old
+    case $http in 200) mv $run/far.new $run/far; echo ok ;; 503) echo off ;; 404) grep -q "no such room" $run/far.new && echo none || echo fail ;; *) echo fail ;; esac > $run/farstatus ;;
 open)
     ask open -d "code=$2&secret=$3&relay=$4" >/dev/null && echo ok > $run/farstatus || { echo fail > $run/farstatus; exit 1; }
     while [ "$(cat $run/far.pid 2>/dev/null)" = $$ ] && kill -0 ${5:-$PPID} 2>/dev/null; do

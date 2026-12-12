@@ -7,6 +7,7 @@
 // - draw() and everything it calls only reads. "me" (your seat, or -1 if you only watch) changes the picture, never the rules.
 // - A player can disappear at any moment (m->here[p] becomes 0). The game must go on and end without them.
 // - Nothing ends, serves or plays because people do nothing: it waits for them, like on a couch (decision 0127). A real clock, like a round's time limit, is fine.
+//   One exception (0150): Ping Pong never waits for ever; after 20 s without a button a CPU serves (or picks) for them. m->menus says whose START menu is open.
 //   At the end set m->over.
 #pragma once
 #include <stdbool.h>
@@ -50,8 +51,11 @@ typedef struct {
     int32_t boss;           // the seat with the host's powers (0145: who picked the game, or the next one by seat when they drop), set by the room
                             // before every step. A game screen that one person moves on (Ping Pong's "Hold A: Pair the rest") listens to this seat.
                             // It may not be in the game (m->here[boss] 0): then nobody has that power. 0 in the how-to's demo
+    int32_t menus;          // 0150: whose START menu is open now (bits by seat). Their buttons are 0 while it is. Only for words ("Charly has the menu open"),
+                            // set by the room before every step, the same on every Miyoo. 0 in the how-to's demo
     // the game writes these
-    int32_t score[MAXP];    // versus: higher is better, equal is a shared place. Keep it right at all times: if people leave, it counts
+    int32_t score[MAXP];    // versus: higher is better, equal is a shared place. Keep it right at all times: if people leave, it counts (0150: they stay on the
+                            // results with it and count for the places, so count a leaver fairly, never better than someone still playing who did the same)
     int32_t shown[MAXP];    // the number next to each place on the results page, when the GameDef has .shows = SHOWS_NUMBER, SHOWS_TIME or SHOWS_SECONDS.
                             // Only for showing: the places still come from score. Keep it right at the end (best: at all times)
     int32_t own[MAXP];      // team games: each person's own part (goals, points, pulls, cookies, hits...), when the GameDef has .own. Bigger is better. The results page lists

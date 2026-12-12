@@ -4,8 +4,10 @@
 // The environment says what it does, like on a Miyoo under test: PARK_AUTO=host or join, PARK_MODE=s (the Park server), PARK_FAR (far.sh, whose far.cfg
 // points to the room code service, run by ../relay/test.mjs --serve), PARK_RUN, PARK_SAVE, PARK_WHO. Whoever opens the room picks GAME (a name) in its
 // ticket and writes the room's code to E2E_CODE once it is in; the others read it from PARK_RUN/code (core.c's automatic()).
-// OUT gets a line "frame hash" for every certain frame (net.base: the same on every Miyoo if nothing went wrong). The last line of the output says
-// how it went: "seat S status N frames F played P cpus C resyncs R rollbacks B replayed X deepest D". A message screen (the server is off, ...) ends it.
+// OUT gets a line "room:frame hash" for every certain frame (net.base: the same on every Miyoo if nothing went wrong). room counts the rooms it was in: 1 more each time
+// the room's frames start again (the server restarted and the room came back, 0150). The last line of the output says how it went: "seat S status N frames F played P
+// cpus C resyncs R rollbacks B replayed X deepest D server V restarts K after A old O" (A: frames played after the last restart; O: it said "This room is too old").
+// A message screen (the server is off, ...) ends it.
 #include "core.c"
 
 static bool e_env(unsigned cmd, void *data) { (void)cmd; (void)data; return true; }
@@ -26,14 +28,16 @@ int main(int argc, char **argv) {
     retro_set_environment(e_env); retro_set_video_refresh(e_video); retro_set_audio_sample_batch(e_audio); retro_set_input_poll(e_poll); retro_set_input_state(e_input);
     retro_load_game(NULL);
     double start = e_now(), next = start, seconds = atof(argv[1]);
-    int last = -1, played = 0, cpus = 0, told = 0, status = NET_OFF;
+    int last = -1, played = 0, cpus = 0, told = 0, status = NET_OFF, rooms = 0, after = 0, old = 0;
     while (e_now() - start < seconds) {
         retro_run();
         if (where == MESSAGE) { printf("message: %s\n", message); return 1; } // something went wrong: what a person would read
+        old |= too_old;
         if (where == ROOM && net.status == NET_ON) {
             if (code_file && !told) { FILE *f = fopen(code_file, "w"); if (f) { fprintf(f, "%s\n", code); fclose(f); told = 1; } }
-            if (net.basef != last) { last = net.basef; fprintf(out, "%d %08x\n", net.basef, e_hash(&net.base, sizeof net.base)); }
-            if (net.base.phase == PLAY) { played++; if (people(&net.base) - humans(&net.base) > cpus) cpus = people(&net.base) - humans(&net.base); }
+            if (net.basef < last - 30) rooms++; // the room came back on a restarted server, from frame 0
+            if (net.basef != last) { last = net.basef; fprintf(out, "%d:%d %08x\n", rooms, net.basef, e_hash(&net.base, sizeof net.base)); }
+            if (net.base.phase == PLAY) { played++; after += rooms > 0; if (people(&net.base) - humans(&net.base) > cpus) cpus = people(&net.base) - humans(&net.base); }
         }
         status = net.status;
         next += 1.0 / 60;
@@ -41,7 +45,7 @@ int main(int argc, char **argv) {
         if (wait > 0) { struct timespec t = { 0, (long)(wait * 1e9) }; nanosleep(&t, NULL); }
     }
     fclose(out);
-    printf("seat %d status %d frames %d played %d cpus %d resyncs %d rollbacks %d replayed %d deepest %d server %d\n", net.seat, status, net.basef, played, cpus, net.resyncs, net.rollbacks, net.replayed, net.deepest, (int)net.live.server);
+    printf("seat %d status %d frames %d played %d cpus %d resyncs %d rollbacks %d replayed %d deepest %d server %d restarts %d after %d old %d\n", net.seat, status, net.basef, played, cpus, net.resyncs, net.rollbacks, net.replayed, net.deepest, (int)net.live.server, rooms, after, old);
     retro_unload_game(); // leaves the room
     return 0;
 }

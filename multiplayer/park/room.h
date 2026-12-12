@@ -2,12 +2,14 @@
 #pragma once
 #include <stddef.h>
 #include "park.h"
-#define PARK_VERSION 25 // add 1 when the rules of any game or the packets change: only equal versions play together
+#define PARK_VERSION 26 // add 1 when the rules of any game or the packets change: only equal versions play together
 #define SW 640
 #define SH 480
 // What a Miyoo sends the room (Row.in) is 16 bits: the game's buttons (GAME_KEYS), or one of these, which are never a game's button
-#define BTN_PAUSE 1024 // START in a game: anyone who plays stops it for everyone ...
-#define BTN_GO 2048    // ... and they or whoever has the host's powers (Room.boss) let it go on
+#define BTN_PAUSE 1024 // START in a game: only whoever has the host's powers (Room.boss) stops it for everyone (0150) ...
+#define BTN_GO 2048    // ... and only they let it go on (or who goes on for them, 0148). Requests like these travel with net_ask(), so a bad connection never loses one
+#define BTN_MENU 0x8000 // 0150 (second audit): sent instead of the buttons while someone's own START menu is open in a game that goes on. Never a button or a request:
+                        // the room only notes it (Room.menus, Match.menus), so the others' hint can say "Charly has the menu open"
 #define PARTY_MAX 10 // Adam, 2026-12-08. Only games that fit everyone in the room are picked
 #define PARTY game_count // the last entry of the game list
 #define ENDLESS 64 // a "choice" in the game picker is a game or PARTY, plus this for the endless version. Most functions here take a choice
@@ -16,7 +18,8 @@
 #define WISH(c) (BTN_WISH | ((c) & 31) | ((c) & ENDLESS ? 32 : 0))
 #define NO_WISH (BTN_WISH | 62) // takes it back
 #define HOLD_GO 90 // frames whoever has the host's powers holds A to go on without the others
-// A Miyoo's command to the room instead of its buttons (0145), for a few frames; only the first frame counts. Never a button, and 0xFFFF isn't one either.
+// A Miyoo's command to the room instead of its buttons (0145), sent with net_ask() until the room has it; only the first frame counts. Never a button, and 0xFFFF isn't one either.
+// The room reads a command (IS_CMD) before anything else, so its bits never count as BTN_PAUSE or BTN_GO (CMD_TAKE and CMD_ALIVE have 1024's bit)
 // BTN_CMD | an ORDER_ below: what whoever has the host's powers (Room.boss) decided, when that isn't the room starter (who sends Row.order)
 #define BTN_CMD 0x4000
 #define IS_CMD(b) (((b) & 0xC000) == BTN_CMD)
@@ -28,6 +31,7 @@
 #define IDLE_CABINET 3600 // 0148: frames without a button from the picker before someone else at the cabinet may hold A to go on for them (60 s)
 #define IDLE_BOSS 1800    // ... and from the boss on a screen that waits for them (30 s)
 #define IDLE_READY 3600   // ... the how-to and the teams screen when the boss is ready and waits for someone slow like everyone else (60 s)
+#define BOSS_KEEP 480     // 0150: frames the boss may be gone (after net.c's DROP, 2 s of silence: about 10 s in all) before the powers move on. A pause of theirs waits for them
 #define GHOST 3600        // frames a place on the park map stays after its Miyoo went silent (net.c frees it, 0148)
 #define GHOST_BREAK 36000 // ... and a place on a break (Seat.brk): 10 minutes, a Miyoo put down on a break may sleep and wake again
 enum { TAB_ALL, TAB_VERSUS, TAB_TEAMS, TAB_TOGETHER, TAB_ENDLESS, TABS };
@@ -49,8 +53,8 @@ enum { EXTRA_GAME = 1, EXTRA_PARTY }; // Seat.extra
 // late: joined during "GAME starts in 3..." or the teams screen (0145): not in that game, they walk the map and play the next one. played: played a game of this Party Mode
 // (a Team Party's win only counts for them). rest: a CPU plays for them (stand) and the map sat them on a bench (sit_down()), so back() stands them up.
 // brk: on a break they took or were put on (0148, take_break()): only their button brings them back, never a reconnection (a CPU that stands in for a lost
-// connection goes when it is back). pad: always 0
-typedef struct { uint8_t on, locked, cursor, ready, page, place, gain, side, cpu, stand, helped, drops, keep, extra, shown, late, played, rest, brk, pad; uint16_t mute; int16_t points, wait, wish; } Seat; // no gaps between the fields, or the copies differ
+// connection goes when it is back). aided: a CPU played for them in a game of this Party Mode (the podium says "CPU helped", 0150; their Party win still counts)
+typedef struct { uint8_t on, locked, cursor, ready, page, place, gain, side, cpu, stand, helped, drops, keep, extra, shown, late, played, rest, brk, aided; uint16_t mute; int16_t points, wait, wish; } Seat; // no gaps between the fields, or the copies differ
 // Someone on the park map (0145): cell by cell, like single player. cx, cy: the cell they stand on or walk to (32x32 cells of 16 px); left: tenths of a pixel to go
 // to get there. face: FACE_... run: B was held this frame. step: frames walked, for the picture. puff: frames left of the snow puff they appeared in (less than 0: the puff
 // they left in, where they stood). rest: a CPU's wait. sit: the bench they sit on + 1. Their snowball: ball, frames it flies (less than 0: frames its splat still lies on
@@ -73,8 +77,13 @@ typedef struct {
     int32_t gone, wait, pause, thaw, excuse; // who is silent (bits), for whom the game waits, who paused it (seat + 1), frames left of the 3-2-1 after it, frames in which being gone doesn't count
     int32_t news, news_who, news_at, news_by; // the last thing to tell everyone, about which character, and when. news_by: a second character ("Adam goes on for Charly")
     int32_t idle, idle_of;                   // 0148: frames without a button from whoever moves things on now (the picker at the cabinet, else the boss), and who that is (seat + 1)
+    int32_t boss_gone, boss_back;            // 0150: frames the boss has been gone (BOSS_KEEP); the boss who went on a break in this game (seat + 1): back, the powers are theirs again
+    int32_t menus;                           // 0150 (second audit): whose START menu is open in the game now (bits; BTN_MENU), copied to Match.menus
+    int32_t cast, quit;                      // 0150 (second audit): who plays this game (bits, from its start; leaving before GO takes them out), and who of them left or was
+                                             // taken out since GO, or left the podium. The results and the podium stay as they ended: these people stay on them, marked "left"
     Walker walk[MAXP];
     Seat seat[MAXP];
+    Seat was[MAXP];     // 0150: the seat of someone in quit as it was when they left (a newcomer may sit there now): the results and the podium draw them from it
     uint16_t last[MAXP];
     Match m;
     _Alignas(8) uint8_t state[GAME_BYTES];
@@ -103,6 +112,8 @@ int on_map(const Room *r, int p);              // p walks on the park map now: i
 int can_take(const Room *r, int p);            // 0148: p may hold A to go on for the picker or boss, who pressed nothing for a long time (CMD_TAKE)
 int parked(const Room *r, int p);              // p is a person who isn't in the game that is on, if any (net.c frees such a place after GHOST silent frames, 0148)
 int at_cabinet(const Room *r, int p);          // p stands in front of the game cabinet, facing it
+int room_new_game(const Room *r, int32_t *run, int32_t *phase); // 0150: a new game started since the last call (from the map into a how-to or the teams screen, or the next round after
+                                               // Play again or in Party Mode). run, phase: what the caller saw last, updated. core.c closes a menu left open then
 int room_fits(const Room *r, int choice);         // the room isn't too big for it: games that don't fit are gray in the list
 int again_fits(const Room *r);                 // a single game's results: "Play again" can be chosen, the room still fits the game
 int fit(const Room *r);                        // "here" for grid_list() in a room
@@ -136,6 +147,7 @@ void snow(int tick);
 extern uint32_t ui_bars;
 extern int ui_browse, ui_browse_tab, ui_hold; // someone looks through the games without picking (or watches the picker): the choice under their cursor (-1: closed) and the tab, only on this Miyoo. ui_hold: see hold_on()
 void ui_signal(int x, int y, int level);
+void ui_connections(const Room *r, int cy);  // 0150: everyone's connection in one line (the boss's menu): each person and their bars, or "Everyone's connection is good". Uses ui_bars
 
 // the look of the menus (gfx.c)
 void ui_page(const char *title, int tick);

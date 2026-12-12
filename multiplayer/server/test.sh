@@ -3,6 +3,7 @@
 # never the real keys, never Fly.io or Cloudflare. Needs node, python3 and a C compiler (Mac: Xcode's).
 #   ./test.sh          the service (node), its tickets checked by the server's C code, the server with a pretend Miyoo,
 #                      three whole Miyoos without a screen (the core) opening, joining and playing a room on it (end to end, about 40 s),
+#                      the server restarting in the middle of a game and the room coming back (about 60 s), a room older than its 6 hours (about 30 s),
 #                      the button with a pretend flyctl (it must never print the address)
 #   ./test.sh docker   also builds the real Linux server (the Dockerfile Fly.io uses) and tests it in Docker
 # Windows: test.ps1 does the Docker part.
@@ -65,6 +66,54 @@ kill $pid; wait $pid 2>/dev/null
 grep -q "3 arrivals, 3 copies of the whole game sent, games that differed: 0" build/e2e-server.log || { cat build/e2e-server.log; fail "end to end: the server's log (3 people, one copy each, nothing differed)"; }
 grep -qE '127\.0\.0\.1|0\.0\.0\.0' build/e2e-server.log && { cat build/e2e-server.log; fail "end to end: an address in the log"; }
 echo "ok   end to end: the server's log says 3 arrivals, 3 copies of the whole game, nothing differed, no address"
+
+# 0150: the server restarts (a Fly.io move or crash) in the middle of Ice Hockey. The opener's Miyoo keeps its opener ticket, which starts the room again
+# on the new server; the two others get back in with their tickets and take its copy of the game. All three must come back to the same room (status 2),
+# get seats 0, 1 and 2 again, play another game there, and see the same frames, all from the room that came back.
+restart() {
+    service 127.0.0.1:$1
+    FAMILY_KEY=$KEY PARK_SERVER_PORT=$1 build/park-server > build/restart-server.log 2>&1 & pid=$!
+    sleep 0.5
+    miyoo 1 host $d/code 64 & e1=$!
+    miyoo 2 join "" 62 & e2=$!
+    miyoo 3 join "" 61 & e3=$!
+    for i in 1 2 3 4 5 6 7 8 9 10; do [ -s $d/code ] && break; sleep 0.5; done
+    [ -s $d/code ] && cp $d/code $d/2/code && cp $d/code $d/3/code
+    sleep 22; kill $pid; wait $pid 2>/dev/null # in the game: the server and every room in it are gone
+    sleep 4
+    FAMILY_KEY=$KEY PARK_SERVER_PORT=$1 build/park-server >> build/restart-server.log 2>&1 & pid=$!
+    wait $e1 $e2 $e3; kill $svc $pid; wait $svc $pid 2>/dev/null
+    for k in 1 2 3; do
+        tail -1 $d/seat$k.out | awk '$1 == "seat" && $4 == 2 && $8 > $24 && $10 > 0 && $12 == 0 && $20 == 1 && $22 == 1 && $24 > 0 && $26 == 0 { ok = 1 } END { exit !ok }' || { cat $d/seat*.out build/restart-server.log; fail "a restarted server: Miyoo $k didn't play before and after it, in the room that came back (status 2), or its game differed"; }
+    done
+    [ "$(cat $d/seat*.out | awk '$1 == "seat" { print $2 }' | sort | tr -d '\n')" = 012 ] || { cat $d/seat*.out; fail "a restarted server: the three didn't get seats 0, 1 and 2 again"; }
+    same=$(awk 'FNR == 1 { f++ } $1 ~ /^1:/ { h[f, $1] = $2; n[$1]++ } END { s = d = 0; for (k in n) if (n[k] == f) { ok = 1; for (i = 2; i <= f; i++) ok = ok && h[i, k] == h[1, k]; if (ok) s++; else d++ } print d ? -d : s }' $d/seat1.txt $d/seat2.txt $d/seat3.txt)
+    [ "$same" -ge 600 ] || fail "a restarted server: the three Miyoos' games differ in the room that came back, or too few frames to compare ($same)"
+    [ "$(grep -c '\] opened' build/restart-server.log)" = 2 ] || { cat build/restart-server.log; fail "a restarted server: the room didn't open again (once before, once after)"; }
+    [ "$(grep -c 'games that differed: 0' build/restart-server.log)" = 2 ] || { cat build/restart-server.log; fail "a restarted server: the log should say both rooms (before and after) closed and nothing differed"; }
+    grep -qE '127\.0\.0\.1|0\.0\.0\.0' build/restart-server.log && { cat build/restart-server.log; fail "a restarted server: an address in the log"; }
+    echo "ok   a restarted server: the opener's ticket starts the room again, all three come back to it, play on, and see the same game ($same frames)"
+}
+restart $((PORT + 6))
+
+# 0150: a room older than its 6 hours. The service forgets the room (a new service: no such code any more), and the restarted server takes none of the old
+# tickets (another key: like tickets that ran out), so the room never comes back. Every Miyoo in it asks for a new ticket, hears "none" and says
+# "This room is too old. Leave and open a new one."
+service 127.0.0.1:$((PORT + 7))
+FAMILY_KEY=$KEY PARK_SERVER_PORT=$((PORT + 7)) build/park-server > build/old-server.log 2>&1 & pid=$!
+sleep 0.5
+miyoo 1 host $d/code 30 & e1=$!; miyoo 2 join "" 28 & e2=$!
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -s $d/code ] && break; sleep 0.5; done
+[ -s $d/code ] && cp $d/code $d/2/code
+sleep 12; kill $pid $svc; wait $pid $svc 2>/dev/null
+node ../relay/test.mjs --serve $KEY $((PORT + 5)) 127.0.0.1:$((PORT + 7)) & svc=$!
+FAMILY_KEY=another-key-0123456789 PARK_SERVER_PORT=$((PORT + 7)) build/park-server >> build/old-server.log 2>&1 & pid=$!
+wait $e1 $e2; kill $svc $pid; wait $svc $pid 2>/dev/null
+for k in 1 2; do
+    tail -1 $d/seat$k.out | awk '$1 == "seat" && $26 == 1 { ok = 1 } END { exit !ok }' || { cat $d/seat*.out; fail "a room older than its 6 hours: Miyoo $k doesn't say \"This room is too old\""; }
+done
+echo "ok   a room older than its 6 hours: the opener and a joiner both say \"This room is too old. Leave and open a new one.\""
+
 service ""
 miyoo 1 host "" 6; grep -q "^message: The server is off" $d/seat1.out || { kill $svc; cat $d/seat1.out; fail "the server is off: opening a room doesn't say so"; }
 kill $svc; wait $svc 2>/dev/null

@@ -14,7 +14,9 @@ const { default: worker, Room } = await import("./worker.js");
 const objects = new Map();
 function storage() {
   const m = new Map();
-  return { get: async (k) => m.get(k), put: async (k, v) => { if (typeof k === "object") for (const [a, b] of Object.entries(k)) m.set(a, b); else m.set(k, v); }, deleteAll: async () => m.clear(), setAlarm: async () => {} };
+  let alarm = null;
+  return { get: async (k) => m.get(k), put: async (k, v) => { if (typeof k === "object") for (const [a, b] of Object.entries(k)) m.set(a, b); else m.set(k, v); }, deleteAll: async () => m.clear(),
+    setAlarm: async (t) => { alarm = t; }, getAlarm: async () => alarm };
 }
 const printing = process.argv[2] === "--print-ticket" || process.argv[2] === "--print-tickets" || process.argv[2] === "--serve";
 const KEY = printing ? process.argv[3] : "test-family-key-0123456789";
@@ -90,11 +92,44 @@ await test("the ticket is HMAC-SHA256 with the family key", async () => {
   const [c, exp, role, rid, sig] = tick.split(".");
   const { createHmac } = await import("node:crypto");
   assert.equal(sig, createHmac("sha256", KEY).update(`park-server-1:${c}.${exp}.${role}.${rid}`).digest("hex").slice(0, 32));
-  assert.ok(exp - Date.now() / 1000 > 3.9 * 3600);
+  assert.ok(exp - Date.now() / 1000 > 5.9 * 3600 && exp - Date.now() / 1000 <= 6 * 3600); // 6 hours, like the server's ROOM_HOURS (0150)
 });
 await test("/server/join: a joiner ticket for the same room", async () => {
   const r = await ask("/server/join", { code: scode }); assert.equal(r.status, 200);
   const [c, , role, rid] = r.lines[0].split("."); assert.deepEqual([c, role, rid], [scode, "j", tick.split(".")[3]]); assert.equal(r.lines[1], "203.0.113.7:55446");
+});
+await test("/server/join: the joiner's ticket runs out with the room, not 6 hours after joining", async () => {
+  const nowBefore = Date.now;
+  Date.now = () => nowBefore() + 2 * 3600e3;
+  try { await ask("/server/alive"); assert.equal((await ask("/server/join", { code: scode })).lines[0].split(".")[1], tick.split(".")[1]); } finally { Date.now = nowBefore; }
+});
+await test("/server/renew: the opener's own ticket gets a fresh opener ticket for the same room (a restarted server, 0150)", async () => {
+  const r = await ask("/server/renew", { code: scode, ticket: tick }); assert.equal(r.status, 200);
+  const [c, exp, role, rid] = r.lines[0].split("."); assert.deepEqual([c, exp, role, rid], [scode, tick.split(".")[1], "h", tick.split(".")[3]]); assert.equal(r.lines[1], "203.0.113.7:55446");
+  assert.equal((await ask("/server/renew", { code: scode, ticket: r.lines[0] })).status, 200); // and that one works the same
+});
+await test("/server/renew: only with this room's opener ticket", async () => {
+  const j = (await ask("/server/join", { code: scode })).lines[0];
+  assert.equal((await ask("/server/renew", { code: scode, ticket: j })).status, 403); // a joiner's
+  assert.equal((await ask("/server/renew", { code: scode })).status, 403); // none
+  assert.equal((await ask("/server/renew", { code: scode, ticket: tick.slice(0, -1) + (tick.endsWith("0") ? "1" : "0") })).status, 403); // a wrong signature
+  const other = (await ask("/server/host")).lines;
+  assert.equal((await ask("/server/renew", { code: other[0], ticket: tick })).status, 403); // another room's code
+  assert.equal((await ask("/server/renew", { code, ticket: tick })).status, 404); // a Direct room's code
+});
+await test("a Park server room is gone after 6 hours: join and renew say no such room; a Direct code still lasts 4", async () => {
+  const r = objects.get(scode);
+  assert.equal(Math.round((await r.serverEnds() - Date.now()) / 3600e3), 6);
+  await r.alarm(); // what Cloudflare does when the room's 6 hours are up
+  assert.equal((await ask("/server/join", { code: scode })).status, 404);
+  assert.equal((await ask("/server/renew", { code: scode, ticket: tick })).status, 404);
+  assert.equal(Math.round((await objects.get(code).serverEnds() - Date.now()) / 3600e3), 4);
+});
+await test("a Park server room made by the old Worker (no ends kept): its tickets end when its alarm deletes it, not 6 hours from now", async () => {
+  const c = (await ask("/server/host")).lines[0].split(".")[0], r = objects.get(c), alarm = Date.now() + 30 * 60e3;
+  await r.ctx.storage.put("ends", undefined); await r.ctx.storage.setAlarm(alarm); // as a room from before version 26: opened 3.5 of its 4 hours ago
+  assert.equal(await r.serverEnds(), alarm);
+  assert.equal(Number((await ask("/server/join", { code: c })).lines[0].split(".")[1]), Math.floor(alarm / 1000));
 });
 await test("/server/join: a Far away room's code is no server room", async () => assert.equal((await ask("/server/join", { code })).status, 404));
 await test("/join: a server room's code is no Far away room", async () => assert.equal((await ask("/join", { code: scode, ip: "192.0.2.1" })).status, 404));

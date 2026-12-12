@@ -2,6 +2,9 @@
 // Each room is the same net.c host a Miyoo runs, with room.c and the games, but without a screen, sound or a person of its own
 // (net_host_server: it has no seat, all 10 seats are for people). Whoever comes first gets seat 0. Nobody can close a room: everyone
 // just leaves, and the server closes it EMPTY_SECONDS after the last packet.
+// A restart (a Fly.io move or crash) loses every room. A room comes back (0150): the Miyoo that opened it keeps showing its opener ticket, which starts it
+// again here (fresh, on the park map), and the joiners' tickets get them in as soon as it is there. Their Miyoos take its copy of the game like on joining
+// (net.c: a copy with since 0, far behind what they knew). The room still ends when its tickets do: 6 hours after the service opened it, restarts or not.
 // One UDP port, many rooms at once, one room per 4-digit code from the room code service (../relay/worker.js).
 //
 // Packets (all little-endian, like the Miyoos):
@@ -40,7 +43,7 @@
 #define CLIENTS 16              // addresses in one room: 10 seats, and room for people whose address changed
 #define EMPTY_SECONDS 60        // a room nobody has talked to for this long closes
 #define FORGET_SECONDS 60       // an address that went quiet this long is forgotten
-#define ROOM_HOURS 6            // no room lives longer than this
+#define ROOM_HOURS 6            // no room lives longer than this (the service's SERVER_HOURS); and never past its opener ticket's end (ParkRoom.ends)
 
 enum { WEL_OK, WEL_BAD, WEL_NO_ROOM, WEL_FULL, WEL_BUSY };
 typedef struct { uint32_t magic; uint8_t kind, chr; int8_t game; uint8_t pad; uint32_t id; char ticket[TICKET_TEXT]; } Ticket;
@@ -55,6 +58,7 @@ typedef struct {
     char code[5];
     uint32_t rid;
     double opened, heard;
+    long ends;              // Unix seconds: the opener ticket's EXP, which the service sets to the room's end (6 hours after it gave the code out)
     int next_num, arrivals; // arrivals: addresses that showed a ticket (people, or someone back from a new address)
     uint16_t piece_id;
     Client c[CLIENTS];
@@ -95,9 +99,9 @@ static void room_send(void *ctx, int to, const void *data, int size) {
 
 static void welcome(const struct sockaddr_in *to, int status) { Welcome w = { WELCOME_MAGIC, status, { 0 }, open_rooms(), net_version() }; send_raw(to, &w, sizeof w); }
 
-static void close_room(ParkRoom *r, const char *why) {
+static void close_room(ParkRoom *r, const char *why, int bye) {
     if (r->used) {
-        net_leave(&r->net); // everyone hears BYE
+        if (bye) net_leave(&r->net); // everyone hears BYE. Not when the server stops: they wait, and the room comes back when it does (0150)
         char code[5], t[200]; memcpy(code, r->code, 5);
         r->used = 0;
         // How it went, to spot rooms where the server and a Miyoo compute something differently (0147): "differed" should be 0,
@@ -114,9 +118,8 @@ static ParkRoom *room_of(const struct sockaddr_in *a, Client **out) {
     return NULL;
 }
 
+// The opener's ticket opens its room again after it closed (same RID): on purpose since 0150, that is how a room comes back after a restart.
 // TODO, known and low risk (only people with the family key can do any of it):
-// - a ticket is good for its 4 hours and can be shown many times, so the opener's ticket can open its room again after it
-//   closed (same RID). Fix: remember closed RIDs until their tickets run out.
 // - coming back from a new address finds the seat by the device's id, a number the Miyoo picks. Fix: an id the server hands out.
 // - a ticket sent from a faked address makes the server send room traffic there. Fix: stop sending to an address that's quiet.
 static void got_ticket(const struct sockaddr_in *from, const Ticket *t, double now) {
@@ -125,8 +128,8 @@ static void got_ticket(const struct sockaddr_in *from, const Ticket *t, double n
     memcpy(text, t->ticket, TICKET_TEXT); text[TICKET_TEXT] = 0;
     if (t->kind != 1 || !ticket_check(family_key, text, (long)time(NULL), &info)) { welcome(from, WEL_BAD); return; }
     ParkRoom *r = find_room(info.code);
-    if (r && r->rid != info.rid) { // an old room under the same code: the service never gives a code out twice within its 4 hours
-        if (now - r->heard > 10) close_room(r, "replaced by a new room with the same code"), r = NULL;
+    if (r && r->rid != info.rid) { // an old room under the same code: the service never gives a code out twice within its 6 hours
+        if (now - r->heard > 10) close_room(r, "replaced by a new room with the same code", 1), r = NULL;
         else { welcome(from, WEL_BUSY); return; }
     }
     if (!r) {
@@ -134,7 +137,7 @@ static void got_ticket(const struct sockaddr_in *from, const Ticket *t, double n
         for (int i = 0; i < max_rooms && !r; i++) if (!rooms[i].used) r = &rooms[i];
         if (!r) { welcome(from, WEL_BUSY); say(info.code, "refused: too many rooms"); return; }
         memset(r, 0, sizeof *r);
-        r->used = 1; memcpy(r->code, info.code, 5); r->rid = info.rid; r->opened = r->heard = now; r->next_num = 1;
+        r->used = 1; memcpy(r->code, info.code, 5); r->rid = info.rid; r->opened = r->heard = now; r->next_num = 1; r->ends = info.expires;
         uint32_t seed = (uint32_t)time(NULL) * 2654435761u ^ info.rid;
         net_host_server(&r->net, room_send, r, t->game >= 0 && ((t->game & ~ENDLESS) < PARTY || t->game == PARTY) ? t->game : PARTY, seed); // no seat of its own; waits LATE_MAX for late buttons (0147).
             // Not "<= PARTY": PARTY | ENDLESS would make room.c's choose() read games[PARTY], past the list. No picker offers an endless Party Mode; it becomes plain PARTY
@@ -180,8 +183,8 @@ static void tick_rooms(double now) {
         ParkRoom *r = &rooms[i];
         if (!r->used) continue;
         for (int k = 0; k < CLIENTS; k++) if (r->c[k].used && now - r->c[k].heard > FORGET_SECONDS) r->c[k].used = 0;
-        if (now - r->heard > EMPTY_SECONDS) { close_room(r, "closed: empty"); continue; }
-        if (now - r->opened > ROOM_HOURS * 3600) { close_room(r, "closed: too old"); continue; }
+        if (now - r->heard > EMPTY_SECONDS) { close_room(r, "closed: empty", 1); continue; }
+        if (now - r->opened > ROOM_HOURS * 3600 || (long)time(NULL) >= r->ends) { close_room(r, "closed: too old", 1); continue; } // everyone hears BYE: "This room is too old" (core.c)
         net_tick(&r->net, 0); // the server presses nothing; the boss's removals it carries out by itself (net.c)
     }
 }
@@ -240,6 +243,6 @@ int main(void) {
         if (now - last_status > 10) { write_status(); last_status = now; }
         if (now - last_report > 300) { printf("rooms %d, sent %ld kB, got %ld kB in 5 minutes\n", open_rooms(), sent_bytes / 1000, got_bytes / 1000); fflush(stdout); sent_bytes = got_bytes = 0; last_report = now; }
     }
-    for (int i = 0; i < max_rooms; i++) close_room(&rooms[i], "closed: the server stops");
+    for (int i = 0; i < max_rooms; i++) close_room(&rooms[i], "closed: the server stops (no BYE: its Miyoos wait for it to come back)", 0); // a Fly.io move stops it like this
     return 0;
 }
