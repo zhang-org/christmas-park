@@ -2,12 +2,12 @@
 #pragma once
 #include <stddef.h>
 #include "park.h"
-#define PARK_VERSION 25 // add 1 when the rules of any game or the packets change: only equal versions play together
+#define PARK_VERSION 26 // add 1 when the rules of any game or the packets change: only equal versions play together
 #define SW 640
 #define SH 480
 // What a Miyoo sends the room (Row.in) is 16 bits: the game's buttons (GAME_KEYS), or one of these, which are never a game's button
-#define BTN_PAUSE 1024 // START in a game: anyone who plays stops it for everyone ...
-#define BTN_GO 2048    // ... and they or whoever has the host's powers (Room.boss) let it go on
+#define BTN_PAUSE 1024 // START in a game: only whoever has the host's powers (Room.boss) stops it for everyone (0150) ...
+#define BTN_GO 2048    // ... and only they let it go on (or who goes on for them, 0148). Requests like these travel with net_ask(), so a bad connection never loses one
 #define PARTY_MAX 10 // Adam, 2026-12-08. Only games that fit everyone in the room are picked
 #define PARTY game_count // the last entry of the game list
 #define ENDLESS 64 // a "choice" in the game picker is a game or PARTY, plus this for the endless version. Most functions here take a choice
@@ -16,7 +16,8 @@
 #define WISH(c) (BTN_WISH | ((c) & 31) | ((c) & ENDLESS ? 32 : 0))
 #define NO_WISH (BTN_WISH | 62) // takes it back
 #define HOLD_GO 90 // frames whoever has the host's powers holds A to go on without the others
-// A Miyoo's command to the room instead of its buttons (0145), for a few frames; only the first frame counts. Never a button, and 0xFFFF isn't one either.
+// A Miyoo's command to the room instead of its buttons (0145), sent with net_ask() until the room has it; only the first frame counts. Never a button, and 0xFFFF isn't one either.
+// The room reads a command (IS_CMD) before anything else, so its bits never count as BTN_PAUSE or BTN_GO (CMD_TAKE and CMD_ALIVE have 1024's bit)
 // BTN_CMD | an ORDER_ below: what whoever has the host's powers (Room.boss) decided, when that isn't the room starter (who sends Row.order)
 #define BTN_CMD 0x4000
 #define IS_CMD(b) (((b) & 0xC000) == BTN_CMD)
@@ -136,6 +137,7 @@ void snow(int tick);
 extern uint32_t ui_bars;
 extern int ui_browse, ui_browse_tab, ui_hold; // someone looks through the games without picking (or watches the picker): the choice under their cursor (-1: closed) and the tab, only on this Miyoo. ui_hold: see hold_on()
 void ui_signal(int x, int y, int level);
+void ui_connections(const Room *r, int cy);  // 0150: everyone's connection in one line (the boss's menu): each person and their bars, or "Everyone's connection is good". Uses ui_bars
 
 // the look of the menus (gfx.c)
 void ui_page(const char *title, int tick);

@@ -11,3 +11,11 @@ Adam, 2026-12-12, after playing version 25 on two Miyoos on one weak hotspot: pr
 ## Why it went wrong (for the agents)
 
 The host drops buttons that arrive too late (net.c, `LATE`), and core.c sent the pause (and every command: breaks, wishes, orders, take-overs) for only 12 frames. On a weak connection all 12 can be dropped: the Miyoo's own guess showed its pause, the host's rows didn't have it, so the menu's text flipped, and core.c closed a menu "without a pause" after 20 frames. Requests must arrive however bad the connection is, and a menu must be drawn from what this Miyoo chose, not from a guess that can be rolled back.
+
+## Adam's answers to the audit (2026-12-12)
+
+- **Taps outside a game are never lost.** Outside a running game (park map, cabinet, how-to, teams, results, podium, Party pages), a press that reaches the room late still counts, a moment later. In a running game late buttons are still skipped, as before, so it stays fair.
+- **The boss keeps the role through bad moments.** It moves only after about 10 seconds without a connection, or when the boss really leaves. A boss back from a break in the same game takes it back. The news line says it every time it moves ("Charly is the boss now").
+- **Leftover menus close when a new game starts** (from the map into a how-to, or a new round after Play again). Inside one game a menu still never closes by itself.
+- **The boss's connection list measures the Miyoo running the room too** (on Direct, Home Wi-Fi and Nearby), from how late its packets reach everyone, instead of always showing it as good.
+- **In a running game, someone else's START menu says "The game goes on"** as its title, and its first line is "Back to the game".

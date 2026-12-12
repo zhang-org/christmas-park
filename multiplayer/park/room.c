@@ -638,10 +638,11 @@ static int frozen(Room *r, const uint16_t *press, const uint16_t *held) { // the
             if (!(before >> p & 1) && !r->excuse && s->drops < 3) s->drops++;
             if (s->drops > 2) stand_in(r, p); else r->wait |= 1 << p;
         }
+        if (p != r->boss) continue; // 0150: only the boss pauses for everyone, and lets it go on. Anyone else's START opens their own menu and the game goes on
         if (press[p] & BTN_PAUSE && !r->pause && r->m.here[p]) { r->pause = p + 1; sfx(&r->m, SFX_SELECT, EVERYONE); }
-        else if (press[p] & BTN_GO && (p == r->boss || r->pause == p + 1)) r->pause = 0;
+        else if (press[p] & BTN_GO) r->pause = 0;
     }
-    if (r->pause && (!r->m.here[r->pause - 1] || r->seat[r->pause - 1].stand)) r->pause = 0;
+    if (r->pause && (r->pause - 1 != r->boss || !r->m.here[r->pause - 1] || r->seat[r->pause - 1].stand)) r->pause = 0; // the powers moved on (0145): so does the pause
     if (r->wait | r->pause) { r->thaw = 136; return 1; }
     if (!r->thaw) return 0;
     if (r->phase != PLAY || few(r)) { if (r->phase == COUNT) r->timer = 1; r->thaw = 0; return 0; } // 3-2-1 starts again
@@ -733,6 +734,7 @@ void room_step(Room *r, const Row *row) {
         if (held[p] == 0xFFFF) held[p] = 0;
         if (s->stand && !(row->away >> p & 1) && (press[p] || (r->gone >> p & 1 && !s->brk))) { back(r, p); press[p] = 0; } // they picked it up (any button, 0148), or connected again: not after a break (Seat.brk)
         if (held[p] >= BTN_WISH) { if (s->on && (r->phase == LOBBY || on_map(r, p))) wish(r, p, held[p]); held[p] = press[p] = r->last[p] = 0; } // never a button, also when the game has just started
+        if (held[p] > GAME_KEYS && !(held[p] & BTN_TAB && r->picker == p + 1 && r->phase == LOBBY)) { held[p] &= ~GAME_KEYS; press[p] &= ~GAME_KEYS; } // a request's other bits are never buttons (0150): BTN_TAB's direction only at the cabinet
     }
     r->gone = row->away & row->present;
     r->excuse = row->order & ORDER_MINE ? 180 : r->excuse - (r->excuse > 0); // before keep_boss(): the room starter's own drop never moves the powers
@@ -1248,6 +1250,18 @@ void ui_signal(int x, int y, int level) { // 11x9. 3 good, 2 fair, 1 bad, 0 noth
     static const uint16_t c[4] = { RGB(248, 64, 64), RGB(248, 64, 64), RGB(248, 200, 32), RGB(96, 232, 96) };
     rect(x, y, 11, 9, RGB(16, 24, 72));
     for (int i = 0; i < 3; i++) rect(x + 1 + i * 3, y + 6 - i * 2, 2, 2 + i * 2, i < level || (!i && !level) ? c[level] : RGB(80, 96, 144));
+}
+static int signal_of(const Room *r, int p) { return r->gone >> p & 1 ? 0 : !p && !r->server ? 3 : ui_bars >> p * 2 & 3; } // a Miyoo host has no bars of its own: everyone connects to it
+void ui_connections(const Room *r, int cy) {
+    int n = 0, bad = 0, k = 0;
+    for (int p = 0; p < MAXP; p++) if (r->seat[p].on && !r->seat[p].cpu) { n++; bad += signal_of(r, p) < 3; }
+    if (!bad) { text(120, cy, "Everyone's connection is good", GREEN); return; }
+    int step = n > 9 ? 20 : 22, bars = step - 11, x0 = 123 - ((n - 1) * step + bars + 14) / 2; // a face (16) and its bars (11) each, 20 apart for 10 people: the row stays inside the menu's box (16 to 224)
+    for (int p = 0; p < MAXP; p++) if (r->seat[p].on && !r->seat[p].cpu) {
+        int x = x0 + k++ * step;
+        sprite(&art_mini[pick_order[r->seat[p].cursor]], MINI_DOWN, x + 5, cy + 1, 0);
+        ui_signal(x + bars, cy - 5, signal_of(r, p));
+    }
 }
 static void wait_text(char *t, int size, const Room *r, int mask, const char *more) { // for the bottom line: two long names must fit too
     const char *who = who_are(r, mask), *and = strstr(who, " and ");
@@ -2167,7 +2181,7 @@ static void draw_pause(const Room *r, int me) {
     int take = can_take(r, me), pauser = r->pause - 1;
     if (take) strcpy(go, "Hold A to go on"); // 0148: everyone sees who can go on; after 30 seconds without a button from the boss anyone may
     else if (!mine && me != r->boss && r->wait) snprintf(go, sizeof go, "%s can go on", boss_name(r));
-    else if (!mine && me != r->boss && r->pause && pauser != me) snprintf(go, sizeof go, pauser == r->boss ? "%s can go on" : "%s or %s can go on", by, boss_name(r));
+    else if (!mine && r->pause && pauser != me) snprintf(go, sizeof go, "%s can go on", by); // only the boss pauses, and goes on (0150)
     shade(0, 0, GW, GH, RGB(16, 24, 72), 16);
     box(16, 56, 208, *go ? 64 : 56);
     if (*go) text(120, 108, go, take ? GREEN : DARK);

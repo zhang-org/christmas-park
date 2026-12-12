@@ -14,6 +14,8 @@
 #define AHEAD 45      // frames a joiner plays on without hearing from the host
 #define DROP 120      // frames without a word before everyone waits for them (decision 0127)
 #define STEADY 30     // frames of packets before someone is back
+#define ASKS 8        // requests waiting (net_ask)
+#define ASK_MAX 600   // frames a request is sent at most (10 s), counted only while it can go out: a Miyoo that lost the room still gets it there when it is back
 enum { NET_OFF, NET_JOINING, NET_ON, NET_CLOSED, NET_LOST, NET_FULL, NET_OLD, NET_OUT };
 typedef void (*SendTo)(void *ctx, int to, const void *data, int n); // to: an address number; joiners only use 0, the host
 
@@ -38,9 +40,13 @@ typedef struct {
                                         // and how often someone's game differed from ours (should be 0: more means a Miyoo computes something differently)
     int order, mine;                    // host: what net_order() wants; the silence was our own connection's fault
     uint32_t out[16]; int outs;         // host: who was removed. They may come back, but not by themselves
-    int host_lead, next_fix, stalled, resyncs, rollbacks, replayed, deepest, late;
-    struct Peer { int used, addr, chr, heard, frame, have, lead, want_state, last_state, joined, slow, away, steady, doubt, knock; uint32_t id; uint16_t age[32]; } peer[MAXP]; // host only, by seat
+    int host_lead, next_fix, stalled, resyncs, rollbacks, replayed, deepest, late, carried; // carried: host, requests that came too late and went into the next frame (0150)
+    struct Peer { int used, addr, chr, heard, frame, have, lead, want_state, last_state, joined, slow, away, steady, doubt, knock, raw, raw_f; uint32_t id; uint16_t age[32]; } peer[MAXP]; // host only, by seat.
+                                        // raw, raw_f: their newest frame heard so far, late or not, and its buttons (0150: a request that comes too late is carried, see host_receive())
     uint32_t hash[HISTORY];             // host: the state before each frame, to notice if someone's game differs
+    int ask[ASKS], asks, ask_from, ask_for, ask_gap, ask_copy; // requests (net_ask) in order; the first frame the first went in; frames it has been sent (below 0: waited); frames of plain
+                                        // buttons before the next; a copy of the whole game (STATE) came while it was on its way
+    int ask_last, ask_last_f;           // the request before, and our last frame then: the same again waits until the room has seen it let go
 } Net;
 
 void net_host(Net *n, SendTo send, void *ctx, int chr, int game, uint32_t seed);
@@ -53,3 +59,9 @@ void net_receive(Net *n, int from, const void *data, int size);
 void net_tick(Net *n, int buttons);     // once per frame of the screen
 void net_leave(Net *n);
 void net_order(Net *n, int order);     // the host decides something, see ORDER_ in room.h
+// A request to the room (0150): BTN_PAUSE, BTN_GO, BTN_TAB, a wish, a command (BTN_CMD ...): anything that isn't a game's button. It is sent instead of the buttons
+// until a certain row (one the host decided) has it, newly, in this Miyoo's seat, however late the host drops buttons on a bad connection. Then the next one, after 2 frames
+// of the plain buttons (so the same request twice is two). Requests never count twice: the room only acts on a change (Room.last)
+void net_ask(Net *n, int value);
+int net_asking(const Net *n, int value); // value is still on its way (0: any request)
+int net_asked(const Net *n);             // the newest request still on its way, 0: none

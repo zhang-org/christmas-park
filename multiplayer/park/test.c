@@ -185,9 +185,13 @@ static int ids[DEVS], owner[80], cut[DEVS]; // everyone's address, whose address
 typedef struct { int delay, jitter, loss, stall_every, stall_ms; } Leg; // one way: ms, up to this many ms more, per thousand lost, one stall of up to stall_ms about every stall_every ms
 static Leg leg[DEVS];
 static int per_leg, stall_until[DEVS];
+static int one_hotspot; // every Miyoo with stalls is on the same phone's hotspot: they all stop at once (Adam, 0150)
 static void legs_tick(void) { // a phone's hotspot sometimes stops for a moment: what is sent or arrives then waits until it's over
     for (int i = 0; i < DEVS; i++)
-        if (leg[i].stall_every && stall_until[i] < now_ms && roll(leg[i].stall_every) == 0) stall_until[i] = now_ms + leg[i].stall_ms / 3 + roll(leg[i].stall_ms * 2 / 3 + 1);
+        if (leg[i].stall_every && stall_until[i] < now_ms && roll(leg[i].stall_every) == 0) {
+            stall_until[i] = now_ms + leg[i].stall_ms / 3 + roll(leg[i].stall_ms * 2 / 3 + 1);
+            for (int k = 0; k < DEVS && one_hotspot; k++) if (leg[k].stall_every) stall_until[k] = stall_until[i];
+        }
 }
 static void air_send(void *ctx, int to, const void *d, int size) {
     int from = *(int *)ctx;
@@ -402,10 +406,12 @@ static void lagtests(void) {
 }
 
 // ---- stories: what happens when people drop out, walk away or leave. n devices that behave normally, until the story changes something
+static int count_cut, cut_all, cut_n; static uint16_t cut_known[HISTORY]; // 0150: how many buttons the server had to guess because they came too late
 static int n_dev, lead, lazy[DEVS], press[DEVS], press_for[DEVS], waited, changes, counted, told_cpu;
 static void run(int ms) {
     static int was;
     for (int end = now_ms + ms; now_ms < end; now_ms++) {
+        if (per_leg) legs_tick();
         deliver();
         for (int i = 0; i < n_dev; i++) {
             if ((now_ms + i * 5) * 60 / 1000 == (now_ms - 1 + i * 5) * 60 / 1000 || net[i].status == NET_OFF) continue;
@@ -418,6 +424,7 @@ static void run(int ms) {
                                                                                                                        // (B too: a B kept down after a pause (.charge) waits for a new press)
             if (lazy[i]) b = 0;
             if (press_for[i]) { press_for[i]--; b = press[i]; }
+            if (!i && count_cut) { int fin = me->final; for (int f = fin + 1; f <= me->livef; f++) cut_known[f & (HISTORY - 1)] = me->rows[f & (HISTORY - 1)].known; net_tick(me, b); for (int f = fin + 1; f <= me->final; f++) for (int p = 0; p < MAXP; p++) if (me->rows[f & (HISTORY - 1)].present >> p & 1 && me->peer[p].used) { cut_all++; cut_n += !(cut_known[f & (HISTORY - 1)] >> p & 1); } continue; }
             if (!i && !me->server && me->status == NET_ON && me->base.kick > 1 && me->base.kick <= MAXP && me->peer[me->base.kick - 1].used) net_order(me, ORDER_REMOVE | (me->base.kick - 1)); // as core.c: the boss removed someone
             net_tick(me, b);
         }
@@ -426,10 +433,20 @@ static void run(int ms) {
     }
 }
 static void tap(int i, int b) { press[i] = b; press_for[i] = 8; run(400); }
-static void start(void) { tap(lead, BTN_UP); tap(lead, BTN_A); tap(lead, BTN_A); } // the room starter (on a Park server whoever is in seat 0) opens the game cabinet and starts (0145). Then 3 seconds of "starts in 3..."
+static void ask(int i, int v) { net_ask(&net[i], v); } // a request, as core.c sends it (0150): until the room has it
+static void start(void) { // the room starter (on a Park server whoever is in seat 0) opens the game cabinet and starts (0145). Then 3 seconds of "starts in 3...". A tap lost on bad Wi-Fi: again
+    tap(lead, BTN_UP); tap(lead, BTN_A); tap(lead, BTN_A);
+    for (int k = 0; k < 8 && net[0].live.phase == LOBBY && !net[0].live.starting; k++) {
+        const Room *r = &net[0].live;
+        int other = r->picker && r->picker != net[lead].seat + 1 ? r->picker - 1 : -1; // someone else opened it first (a random A at the cabinet): they close it
+        for (int i = 0; i < n_dev && other >= 0; i++) if (net[i].status == NET_ON && net[i].seat == other) { tap(i, BTN_B); other = -2; }
+        if (other != -2) tap(lead, !at_cabinet(r, net[lead].seat) ? BTN_UP : BTN_A);
+    }
+}
 static void until_(int phase, int line) {
     for (int k = 0; k < 8000 && net[0].live.phase != phase; k++) run(100);
-    if (net[0].live.phase != phase) { const Room *r = &net[0].live; printf("line %d: phase %d, not %d. Waits for %x, gone %x, paused by %d\n", line, (int)r->phase, phase, waits(r), (int)r->gone, (int)r->pause); exit(1); }
+    if (net[0].live.phase != phase) { const Room *r = &net[0].live; printf("line %d: phase %d, not %d. Waits for %x, gone %x, paused by %d; picker %d starting %d, lead %d in seat %d at the cabinet %d (%d,%d face %d)\n", line, (int)r->phase, phase, waits(r), (int)r->gone, (int)r->pause,
+                                                                (int)r->picker, (int)r->starting, lead, net[lead].seat, at_cabinet(r, net[lead].seat), r->walk[net[lead].seat].cx, r->walk[net[lead].seat].cy, r->walk[net[lead].seat].face); exit(1); }
 }
 #define until(phase) until_(phase, __LINE__)
 static void fresh(void) { waited = changes = counted = told_cpu = 0; }
@@ -459,6 +476,7 @@ static void all_same(const char *what) { // after 1.5 good seconds: the host's g
         Net *x = net[0].basef < net[i].basef ? &net[0] : &net[i], *y = x == &net[0] ? &net[i] : &net[0];
         a = x->base;
         for (int f = x->basef; f < y->basef; f++) { Row r = y->rows[f & (HISTORY - 1)]; r.known = 0; for (int p = 0; p < MAXP; p++) if (!(r.present >> p & 1)) r.in[p] = 0; room_step(&a, &r); }
+        if (!(!memcmp(&a, &y->base, sizeof a) && abs(net[i].livef - net[0].livef) < 8 && !net[i].resyncs)) printf("    not the same: device %d, same game %d, frames apart %d, resyncs %d\n", i, !memcmp(&a, &y->base, sizeof a), net[i].livef - net[0].livef, net[i].resyncs);
         assert(!memcmp(&a, &y->base, sizeof a) && abs(net[i].livef - net[0].livef) < 8 && !net[i].resyncs);
         n++;
     }
@@ -512,10 +530,12 @@ static void stories(void) {
     net_order(&net[0], ORDER_REMOVE | seat_of(3)); run(1000); assert(net[3].status == NET_OUT && humans(&H) == 3); run(5000); assert(humans(&H) == 3); all_same("removed: doesn't come back by itself");
     cut[1] = 1; run(2500); net_order(&net[0], ORDER_LOBBY); run(500); assert(H.phase == LOBBY && !H.wait && H.gone); cut[1] = 0; run(1500); assert(!H.gone && humans(&H) == 3 && H.phase == LOBBY); all_same("back to the lobby while someone is gone");
 
-    begin(3, 0, ok); start(); until(PLAY); run(1000); s = seat_of(1); // START
-    press[1] = BTN_PAUSE; press_for[1] = 12; run(400); assert(H.pause == s + 1 && net[2].live.pause == s + 1); t = H.m.tick; run(60000); assert(H.m.tick == t);
-    tap(2, BTN_GO); assert(H.pause); press[0] = BTN_GO; press_for[0] = 12; run(1000); assert(!H.pause && H.thaw && H.m.tick == t); run(2000); assert(H.m.tick > t);
-    tap(1, BTN_PAUSE); assert(H.pause == s + 1); tap(1, BTN_GO); assert(!H.pause); run(2500); tap(1, BTN_PAUSE); net_leave(&net[1]); run(400); assert(!H.pause && H.phase == PLAY); all_same("START by a guest; only they or the host continue; pauser leaves");
+    begin(3, 0, ok); start(); until(PLAY); run(1000); s = seat_of(1); // START (0150): only the boss (here the room starter, who picked the game) pauses it for everyone
+    t = H.m.tick; ask(1, BTN_PAUSE); run(600); assert(!H.pause && H.m.tick > t + 20); // a guest: only their own menu, the game goes on
+    ask(0, BTN_PAUSE); run(400); assert(H.pause == 1 && net[2].live.pause == 1); t = H.m.tick; run(60000); assert(H.m.tick == t);
+    ask(1, BTN_GO); ask(2, BTN_GO); run(1000); assert(H.pause == 1); ask(0, BTN_GO); run(1000); assert(!H.pause && H.thaw && H.m.tick == t); run(2000); assert(H.m.tick > t);
+    ask(0, BTN_PAUSE); run(400); assert(H.pause == 1); ask(0, BTN_GO); run(400); assert(!H.pause); run(2500); net_leave(&net[1]); run(400); assert(!H.pause && H.phase == PLAY);
+    all_same("START: only the boss pauses for everyone and goes on; a guest's START is their own menu");
     run(2500); fresh(); net_leave(&net[2]); run(500); assert(!waited && H.phase == FINISH && H.news == 1); until(RESULT); until(LOBBY); all_same("leaving on purpose: no pause, and the result with too few people");
 
     for (int k = 0; k < 2; k++) { // gone in the lobby, the how-to, the teams, the results
@@ -557,14 +577,14 @@ static void stories(void) {
             int i = 1 + roll(n - 1), what = roll(12), boss = srv ? boss_dev() : 0;
             if (what < 4) cut[i] ^= 1;
             if (what == 4) move_house(i);
-            if (what == 5) { press[i] = roll(2) ? BTN_PAUSE : BTN_GO; press_for[i] = 12; }
-            if (what == 6 && boss >= 0) { press[boss] = roll(2) ? BTN_PAUSE : BTN_GO; press_for[boss] = 12; }
+            if (what == 5) { int v = roll(2) ? BTN_PAUSE : BTN_GO; if (roll(2)) ask(i, v); else { press[i] = v; press_for[i] = 12; } } // as core.c sends it (0150), or only 12 frames
+            if (what == 6 && boss >= 0) { int v = roll(2) ? BTN_PAUSE : BTN_GO; if (roll(2)) ask(boss, v); else { press[boss] = v; press_for[boss] = 12; } }
             if (what == 7 && !srv) net_order(&net[0], orders[roll(5)] | i);
-            if (what == 7 && srv && boss > 0) { press[boss] = BTN_CMD | orders[roll(5)] | (net[i].seat >= 0 ? net[i].seat : 0); press_for[boss] = 12; } // the boss's orders as commands
+            if (what == 7 && srv && boss > 0) ask(boss, BTN_CMD | orders[roll(5)] | (net[i].seat >= 0 ? net[i].seat : 0)); // the boss's orders as commands
             if (what == 8) { if (roll(2)) net_leave(&net[i]); net_join(&net[i], air_send, &ids[i], i, 100 + i); }
             if (what == 9) lazy[i] ^= 1;
             if (what == 10) cut[0] = !roll(3);
-            if (what == 11) { press[i] = WISH(roll(3)); if (!roll(3)) press[i] = BTN_WISH | roll(63); press_for[i] = 12; }
+            if (what == 11) { int v = WISH(roll(3)); if (!roll(3)) v = BTN_WISH | roll(63); if (roll(2)) ask(i, v); else { press[i] = v; press_for[i] = 12; } if (!roll(4)) ask(i, roll(2) ? CMD_ALIVE : CMD_TAKE); }
             int l = srv ? dev_of(0) : 0;
             if (H.phase == LOBBY && roll(2) && l >= 0) { press[l] = BTN_A; press_for[l] = 8; }
             run(roll(3000));
@@ -574,7 +594,7 @@ static void stories(void) {
         run(6000);
         if (H.gone || H.wait || humans(&H) != n - srv) { printf("round %d%s: %d of %d people, gone %x, waits for %x\n", round, srv ? " (Park server)" : "", humans(&H), n - srv, (int)H.gone, (int)H.wait); for (int i = 0; i < n; i++) printf("  %d: status %d seat %d lost %d stalled %d final %d live %d base %d resyncs %d drift %.1f\n", i, net[i].status, net[i].seat, net[i].lost, net[i].stalled, net[i].final, net[i].livef, net[i].basef, net[i].resyncs, net[i].drift); exit(1); }
         int boss = srv ? boss_dev() : 0; assert(boss >= 0);
-        press[boss] = BTN_GO; press_for[boss] = 12; run(4000); assert(!H.pause && !H.thaw);
+        ask(boss, BTN_GO); run(4000); assert(!H.pause && !H.thaw);
         until(H.phase == LOBBY ? LOBBY : H.party_at >= 0 ? PODIUM : RESULT);
         all_same(srv ? "chaos on a Park server" : "chaos");
     }
@@ -1180,6 +1200,7 @@ static void server_stories(void) {
     cut[2] = 1; run(60000); move_house(2); cut[2] = 0; run(4000); assert(seat_of(2) == s && humans(&H) == 3 && !H.wait); all_same("Park server: gone for a minute, back from a new address");
     assert(net[0].copies > copies && !net[0].differ); // copies for who came back, never because a game differed
     printf("  ok: the server sent %d copies of the whole game (3 people came, 3 came back), no game differed\n", net[0].copies);
+    if (H.phase != PLAY) { until(LOBBY); run(1500); to_cabinet_by(lead, 0); tap(lead, BTN_A); tap(lead, BTN_A); until(PLAY); } // a game is on: the one before may be over by now, with other Wi-Fi luck
     fresh(); cut[0] = 1; run(4000); assert(net[1].lost && net[2].lost && H.wait); cut[0] = 0; run(4500); assert(!H.wait && !net[1].lost && humans(&H) == 3 && !told_cpu);
     all_same("Park server: the server's own line drops: everyone waits, no CPUs");
     int b = boss_dev(), o = 0;
@@ -1427,8 +1448,10 @@ static void break_stories(void) {
     howto_by(&r, &row, 1 | 4); assert(r.phase == COUNT && r.seat[1].stand);
     for (int f = 0; f < 200 && r.phase != PLAY; f++) room_step(&r, &row);
     step_(&r, &row, 60); assert(r.phase == PLAY && r.seat[1].stand && r.seat[1].helped);
-    // ... and in a game: someone pauses, then takes a break from the START menu. The pause lifts, a CPU plays for them
-    row.in[2] = BTN_PAUSE; step_(&r, &row, 2); row.in[2] = 0; step_(&r, &row, 2); assert(r.pause == 3);
+    // ... and in a game: the boss pauses, then takes a break from the START menu. The pause lifts, a CPU plays for them. Anyone else: their menu, no pause (0150)
+    row.in[2] = BTN_PAUSE; step_(&r, &row, 2); row.in[2] = 0; step_(&r, &row, 2); assert(!r.pause);
+    row.in[0] = BTN_PAUSE; step_(&r, &row, 2); row.in[0] = 0; step_(&r, &row, 2); assert(r.pause == 1);
+    cmd_(&r, &row, 0, CMD_BREAK); assert(!r.pause && r.seat[0].stand && r.news == NEWS_BREAK); press_(&r, &row, 0, BTN_UP); assert(!r.seat[0].stand);
     cmd_(&r, &row, 2, CMD_BREAK); assert(!r.pause && r.seat[2].stand && r.news == NEWS_BREAK);
     to_results(&r, &row); step_(&r, &row, 400); press_(&r, &row, 0, BTN_A); press_(&r, &row, 0, BTN_A); step_(&r, &row, 2);
     assert(r.phase == HOWTO && r.m.here[1] && r.m.here[2] && r.seat[1].stand && r.seat[2].stand); // "Play again": still on their break, every next game
@@ -1520,8 +1543,8 @@ static void take_stories(void) { // after a long time without a button, someone 
     step_(&r, &row, IDLE_BOSS - 30); assert(!can_take(&r, 0)); step_(&r, &row, 40); assert(can_take(&r, 0) && !can_take(&r, 1));
     cmd_(&r, &row, 0, CMD_TAKE); assert(!r.wait && r.seat[2].stand && r.boss == 0);
     row.away = 0; step_(&r, &row, 200); assert(!r.seat[2].stand && r.phase == PLAY && !r.thaw); // connected again: theirs again
-    // ... in a START pause, when neither who paused it nor the boss presses anything
-    row.in[2] = BTN_PAUSE; step_(&r, &row, 2); row.in[2] = 0; step_(&r, &row, IDLE_BOSS + 10); assert(r.pause == 3 && can_take(&r, 1) && can_take(&r, 2));
+    // ... in a START pause (only the boss pauses, 0150) when the boss presses nothing more
+    row.in[0] = BTN_PAUSE; step_(&r, &row, 2); row.in[0] = 0; step_(&r, &row, IDLE_BOSS + 10); assert(r.pause == 1 && can_take(&r, 1) && can_take(&r, 2));
     cmd_(&r, &row, 1, CMD_TAKE); assert(!r.pause && r.boss == 1 && r.thaw);
     // ... on the results: on with the choice that shows ("Play again")
     to_results(&r, &row); step_(&r, &row, 300); assert(r.boss == 1 && !can_take(&r, 0)); step_(&r, &row, IDLE_BOSS); assert(can_take(&r, 0) && can_take(&r, 2));
@@ -1549,8 +1572,10 @@ static void net_away_stories(void) { // 0148 over the simulated Wi-Fi: the same 
     lazy[1] = 1; start(); until(PLAY); run(2000); assert(H.m.here[s] && H.seat[s].stand && H.seat[s].helped);
     all_same("take a break on the map: a CPU plays the next game for them");
     lazy[1] = 0; run(1500); assert(!H.seat[s].stand);
-    press[2] = BTN_PAUSE; press_for[2] = 12; run(300); assert(H.pause == t + 1); press[2] = CMD_BREAK; press_for[2] = 12; lazy[2] = 1; run(600); assert(!H.pause && H.seat[t].stand); // in a game, from the START menu
-    all_same("take a break in a game: the pause lifts, a CPU plays"); lazy[2] = 0; run(1500); assert(!H.seat[t].stand);
+    ask(2, BTN_PAUSE); run(300); assert(!H.pause); ask(2, CMD_BREAK); lazy[2] = 1; run(600); assert(!H.pause && H.seat[t].stand); // in a game, from the START menu: only the boss pauses (0150)
+    lazy[2] = 0; run(1500); assert(!H.seat[t].stand);
+    ask(0, BTN_PAUSE); run(300); assert(H.pause == 1); ask(0, CMD_BREAK); lazy[0] = 1; run(600); assert(!H.pause && H.seat[0].stand); lazy[0] = 0; run(1500); assert(!H.seat[0].stand);
+    all_same("take a break in a game: a CPU plays; the boss's pause lifts"); lazy[2] = 0; run(1500); assert(!H.seat[t].stand);
     // The picker leaves during "starts in 3...": the game starts anyway
     begin(3, 0, ok); s = seat_of(1); to_cabinet(s); tap(1, BTN_A); assert(H.picker == s + 1); press[1] = BTN_A; press_for[1] = 8; run(600); assert(H.starting);
     net_leave(&net[1]); run(400); assert(H.starting && !H.picker && H.boss != s); until(HOWTO); assert(H.m.players == 2 && H.boss == seat_of(2) || H.boss == 0);
@@ -1578,12 +1603,154 @@ static void net_away_stories(void) { // 0148 over the simulated Wi-Fi: the same 
     start(); until(PLAY); s = seat_of(2); cut[2] = 1; run(70000); assert(H.seat[s].on && H.wait >> s & 1); cut[2] = 0; run(4000); assert(!H.wait && H.seat[s].on);
     all_same("in a game a lost place waits, also for over a minute");
 }
+// ---- 0150 in one room: only the boss pauses for everyone and lets it go on. Anyone else's START opens their own menu and the game goes on (core.c)
+static void pause_rules(void) {
+    static Room r;
+    Row row;
+    room_of(&r, &row, 3, 0, 9); cabinet_start(&r, &row); play_to(&r, &row, 3, PLAY); step_(&r, &row, 30);
+    assert(r.boss == 0 && r.phase == PLAY);
+    int t = r.m.tick;
+    press_(&r, &row, 1, BTN_PAUSE); press_(&r, &row, 2, BTN_PAUSE); step_(&r, &row, 10); assert(!r.pause && r.m.tick > t); // guests: nothing for everyone
+    press_(&r, &row, 0, BTN_PAUSE); assert(r.pause == 1); t = r.m.tick; step_(&r, &row, 120); assert(r.m.tick == t); // the boss: paused for everyone
+    press_(&r, &row, 1, BTN_GO); step_(&r, &row, 200); assert(r.pause == 1 && r.m.tick == t); // a guest can't go on
+    press_(&r, &row, 0, BTN_GO); assert(!r.pause && r.thaw); step_(&r, &row, 200); assert(r.m.tick > t);
+    for (int p = 0; p < 3; p++) { cmd_(&r, &row, p, CMD_ALIVE); cmd_(&r, &row, p, CMD_TAKE); assert(!r.pause && !r.thaw); } // BTN_PAUSE's bit is in these: never a pause
+    row.in[1] = BTN_TAB | BTN_RIGHT; step_(&r, &row, 3); assert(!(r.m.held[1] & BTN_RIGHT)); row.in[1] = BTN_RIGHT; step_(&r, &row, 1); assert(r.m.held[1] & BTN_RIGHT); row.in[1] = 0; // a request's other bits are never a game's buttons
+    press_(&r, &row, 0, BTN_PAUSE); assert(r.pause == 1);
+    row.away = 1; step_(&r, &row, 3); assert(r.boss != 0 && !r.pause && r.wait == 1); // the boss's connection drops: the powers move on, and the pause with them (the room waits for them)
+    row.away = 0; step_(&r, &row, 3); assert(!r.wait && !r.pause && r.thaw);
+    int b = r.boss; press_(&r, &row, 0, BTN_PAUSE); step_(&r, &row, 3); assert(!r.pause); press_(&r, &row, b, BTN_PAUSE); assert(r.pause == b + 1); // the new boss pauses, the old one doesn't
+    cmd_(&r, &row, b, CMD_BREAK); assert(!r.pause && r.seat[b].stand); // a break lifts it
+    printf("  ok: only the boss pauses and goes on; commands and requests never count as buttons; the pause goes with the powers\n");
+}
+// ---- 0150: Adam's two Miyoos on one weak phone hotspot, in a Park server room. Every Miyoo's way out is the hotspot (they all stop at once), the server is in a data centre.
+// The hotspot stops about every second for up to half a second: a quarter of all buttons reach the server too late and are dropped (version 25 dropped START too)
+static Leg hot_leg = { 120, 60, 30, 1000, 500 }, dc_leg = { 8, 2, 0, 0, 0 };
+static void hotspot_on(void) { per_leg = one_hotspot = 1; memset(stall_until, 0, sizeof stall_until); for (int i = 0; i < DEVS; i++) leg[i] = i || !net[0].server ? hot_leg : dc_leg; }
+static void hotspot_off(void) { per_leg = one_hotspot = 0; }
+static void play_on(int b) { // a game is on, picked by Miyoo b (the boss). After a long story the game may be over: b picks it again on good Wi-Fi
+    if (H.phase == PLAY) return;
+    int was = per_leg, s = seat_of(b), l[DEVS];
+    memcpy(l, lazy, sizeof l); memset(lazy, 0, sizeof lazy);
+    hotspot_off(); until(LOBBY); run(1500); to_cabinet_by(b, s); tap(b, BTN_A); tap(b, BTN_A); until(PLAY); run(1000); assert(H.boss == s);
+    memcpy(lazy, l, sizeof l);
+    if (was) hotspot_on();
+}
+static int asks_done(int i, int ms) { // the request is in a certain row
+    for (int t = 0; t < ms && net[i].asks; t += 16) run(16);
+    if (net[i].asks) printf("    device %d: %d requests left, %d (0x%x) for %d frames from %d; final %d live %d, the server's final %d live %d; status %d lost %d stalled %d copy %d; room last 0x%x\n", i, net[i].asks, net[i].ask[0], net[i].ask[0], net[i].ask_for, net[i].ask_from,
+                            net[i].final, net[i].livef, net[0].final, net[0].livef, net[i].status, net[i].lost, net[i].stalled, net[i].ask_copy, net[i].seat >= 0 ? H.last[net[i].seat] : 0);
+    return !net[i].asks;
+}
+static int wait_ms = 4000; // how long a request may take: longer when every button is late
+static void old_way(int b, int s, int tries, int all) { // START held for 12 frames, as version 25 sent it, and the guessed "Keep playing" of version 25's menu. all: it must always reach the room now
+    int got = 0, flips = 0;
+    count_cut = 1; cut_all = cut_n = 0;
+    for (int k = 0; k < tries; k++) {
+        play_on(b);
+        press[b] = BTN_PAUSE; press_for[b] = 12;
+        int was = -1;
+        for (int t = 0; t < wait_ms / 16; t++) { run(16); int now = net[b].live.pause == s + 1; flips += was >= 0 && now != was; was = now; }
+        got += H.pause == s + 1;
+        for (int g = 0; g < 4 && H.pause; g++) { ask(b, BTN_GO); asks_done(b, wait_ms); run(500); }
+        run(3000);
+    }
+    count_cut = 0;
+    printf("  START held for 12 frames (version 25): %.0f%% of all buttons came too late; START reached the room %d times of %d, the guess came and went %d times\n", 100.0 * cut_n / (cut_all + 1), got, tries, flips - got);
+    assert(got == tries || !all);
+}
+static void boss_pause(int b, int s, int tries, const char *what) { // the new way: the boss's START is asked until the room has it. The menu follows the certain room: it changes once
+    for (int k = 0; k < tries; k++) {
+        play_on(b);
+        int t = H.m.tick, flips = 0, was = 0;
+        ask(b, BTN_PAUSE);
+        for (int ms = 0; ms < wait_ms && (net[b].asks || !net[b].base.pause); ms += 16) { run(16); int now = net[b].base.pause == s + 1; flips += now != was; was = now; }
+        if (H.pause != s + 1 || net[b].base.pause != s + 1 || flips != 1) { printf("%s, try %d: pause %d, the boss's certain room %d, flips %d; boss %d seat %d, asks %d (%d for %d frames)\n", what, k, (int)H.pause, (int)net[b].base.pause, flips, (int)H.boss, s, net[b].asks, net[b].ask[0], net[b].ask_for); exit(1); }
+        run(1500); t = H.m.tick; run(1000); assert(H.m.tick == t && H.pause == s + 1); // paused for everyone
+        ask(b, BTN_GO); assert(asks_done(b, wait_ms)); run(200); assert(!H.pause); run(3000); assert(H.m.tick > t);
+    }
+    printf("  ok: %s: the boss's START paused it %d times of %d, the menu's word changed once each time\n", what, tries, tries);
+}
+static void hotspot_stories(void) {
+    struct Wifi ok = { 6, 20, 2, 400 };
+    begin_server(2, 1, ok); start(); until(PLAY); run(2000); hotspot_on(); run(3000); // Ping Pong: nobody serves (lazy), so it never ends
+    int b = boss_dev(), o = b == 1 ? 2 : 1, s = seat_of(b), t;
+    lazy[1] = lazy[2] = 1;
+    old_way(b, s, 20, 1); // late, but carried on by the server (net.c, carry())
+    boss_pause(b, s, 40, "Park server, both on one weak hotspot");
+    // Anyone else's START (0150): their menu, and the game goes on. Their BTN_PAUSE or BTN_GO does nothing
+    t = H.m.tick; ask(o, BTN_PAUSE); assert(asks_done(o, 4000)); run(1000); assert(!H.pause && H.m.tick > t + 30);
+    ask(b, BTN_PAUSE); assert(asks_done(b, 4000)); run(500); assert(H.pause == s + 1); ask(o, BTN_GO); assert(asks_done(o, 4000)); run(1000); assert(H.pause == s + 1);
+    ask(b, BTN_GO); assert(asks_done(b, 4000)); run(4000); assert(!H.pause);
+    hotspot_off(); all_same("only the boss pauses for everyone; anyone else's START or Continue does nothing to the game"); hotspot_on();
+    // Every request reaches the room on the hotspot: CMD_ALIVE and CMD_TAKE never pause (BTN_PAUSE's bit), a break, the boss's orders
+    for (int k = 0; k < 10; k++) { ask(o, CMD_ALIVE); ask(b, CMD_ALIVE); ask(o, CMD_TAKE); assert(asks_done(o, 6000) && asks_done(b, 6000)); assert(!H.pause && !H.wait); }
+    int so = seat_of(o);
+    for (int k = 0; k < 10; k++) { ask(o, CMD_BREAK); assert(asks_done(o, 4000)); run(300); assert(H.seat[so].stand && H.seat[so].brk); ask(o, BTN_GO); assert(asks_done(o, 4000)); run(300); assert(!H.seat[so].stand); }
+    hotspot_off(); all_same("hotspot: commands with BTN_PAUSE's bit never pause; \"Take a break\" and back, 10 times"); hotspot_on();
+    for (int k = 0; k < 6; k++) { // the boss's order as a command: back to the park, then the same game again
+        ask(b, BTN_CMD | ORDER_LOBBY); assert(asks_done(b, 4000)); run(300); assert(H.phase == LOBBY);
+        play_on(b);
+    }
+    printf("  ok: hotspot: \"Back to the park\" from the boss, 6 times of 6\n");
+    // Wishes and the cabinet's tabs (BTN_TAB) reach the room every time
+    ask(b, BTN_CMD | ORDER_LOBBY); assert(asks_done(b, 4000)); run(1000); assert(H.phase == LOBBY);
+    for (int k = 0; k < 10; k++) { int c = k % 3; ask(o, WISH(c)); assert(asks_done(o, 4000)); run(300); assert(H.seat[so].wish == c + 1); ask(o, NO_WISH); assert(asks_done(o, 4000)); run(300); assert(!H.seat[so].wish); }
+    hotspot_off(); memset(lazy, 0, sizeof lazy); to_cabinet_by(b, s); tap(b, BTN_A); tap(b, BTN_RIGHT); tap(b, BTN_A); assert(H.picker == s + 1 && H.picking == 1); lazy[1] = lazy[2] = 1; hotspot_on(); // the cabinet's game grid
+    int tab = H.tab;
+    for (int k = 0; k < 10; k++) { ask(b, BTN_TAB | BTN_RIGHT); assert(asks_done(b, 4000)); } // ten presses of R, one after another: each counts once
+    run(500); assert(H.tab == (tab + 10) % TABS);
+    ask(b, BTN_TAB | BTN_LEFT); ask(b, BTN_TAB | BTN_LEFT); ask(b, BTN_TAB | BTN_LEFT); assert(asks_done(b, 8000)); run(500); assert(H.tab == (tab + 7) % TABS); // three quick presses of L: three tabs
+    printf("  ok: hotspot: wishes 10 of 10, the cabinet's tabs 13 of 13\n");
+    // R twice on the hotspot, and a copy of the whole game (STATE) is sent the moment the first R is done, before the room has seen it let go: the second R still counts (net.c let_go())
+    for (int k = 0; k < 20; k++) {
+        tab = H.tab; ask(b, BTN_TAB | BTN_RIGHT); ask(b, BTN_TAB | BTN_RIGHT);
+        for (int ms = 0; ms < 4000 && net[b].asks == 2; ms += 16) run(16);
+        net[0].peer[s].want_state = 1; assert(asks_done(b, 6000)); run(1000);
+        if (H.tab != (tab + 2) % TABS) { printf("R twice with a copy between, try %d: the tab moved %d, not 2\n", k, (H.tab - tab + TABS) % TABS); exit(1); }
+    }
+    printf("  ok: hotspot: R twice with a copy of the game between them: both count, 20 of 20\n");
+    net[b].resyncs = 0; // those copies were ours, not a game that differed
+    hotspot_on();
+    hotspot_off(); all_same("hotspot: wishes and the tabs, the same on every Miyoo");
+    // The same with a Miyoo host on the hotspot (Direct) and on home Wi-Fi: the room starter is the boss, the other one only opens a menu
+    begin(2, 0, ok); start(); until(PLAY); run(2000); hotspot_on(); run(3000);
+    b = boss_dev(); s = seat_of(b);
+    boss_pause(b, s, 10, "Direct, both on one weak hotspot");
+    t = H.m.tick; ask(1, BTN_PAUSE); assert(asks_done(1, 4000)); run(1000); assert(!H.pause && H.m.tick > t + 30);
+    hotspot_off(); all_same("Direct on the hotspot: the room starter pauses, the guest doesn't");
+    begin(3, 0, (struct Wifi){ 15, 50, 10, 100 }); start(); until(PLAY); run(2000); // bad home Wi-Fi: a guest picks the next game and is the boss
+    ask(0, BTN_CMD | ORDER_LOBBY); run(100); net_order(&net[0], ORDER_LOBBY); run(1500); until(LOBBY);
+    b = 2; s = seat_of(2); to_cabinet_by(2, s); tap(2, BTN_A); assert(H.picker == s + 1); tap(2, BTN_A); until(PLAY); run(2000); assert(H.boss == s);
+    boss_pause(2, s, 10, "bad home Wi-Fi, a guest is the boss");
+    t = H.m.tick; ask(0, BTN_PAUSE); ask(1, BTN_PAUSE); assert(asks_done(0, 4000) && asks_done(1, 4000)); run(1000); assert(!H.pause && H.m.tick > t + 30); // the room starter isn't the boss now
+    all_same("bad home Wi-Fi: the guest boss pauses, the room starter only opens a menu");
+    // Slower still: 300 ms each way and steady. A guest can't get ahead of the server far enough (net.c's AHEAD), so every button comes too late (see HANDOFF.md). Requests still get there
+    Leg keep = hot_leg; hot_leg = (Leg){ 300, 50, 20, 0, 0 }; wait_ms = 10000;
+    begin_server(2, 1, ok); start(); until(PLAY); run(2000); hotspot_on(); run(3000); lazy[1] = lazy[2] = 1;
+    b = boss_dev(); s = seat_of(b); o = b == 1 ? 2 : 1;
+    old_way(b, s, 5, 0); boss_pause(b, s, 5, "Park server, 300 ms each way: every button late");
+    t = H.m.tick; ask(o, BTN_PAUSE); assert(asks_done(o, wait_ms)); run(1000); assert(!H.pause && H.m.tick > t + 30);
+    hot_leg = keep; wait_ms = 4000; hotspot_off(); all_same("every button late: START, Continue and requests still reach the room");
+    // A request made just before the Miyoo loses the room for a long while (1, 5, 12 s) still gets there when it is back: the time it can't go out isn't counted (net.c asking())
+    begin_server(2, 1, ok); start(); until(PLAY); run(2000); lazy[1] = lazy[2] = 1;
+    b = boss_dev(); o = b == 1 ? 2 : 1; so = seat_of(o);
+    static const int secs[3] = { 1, 5, 12 };
+    for (int k = 0; k < 3; k++) {
+        ask(o, CMD_BREAK); cut[o] = 1; run(secs[k] * 1000); cut[o] = 0; assert(asks_done(o, 8000)); run(500);
+        if (!H.seat[so].stand) { printf("a break asked before a %d s cut never got there\n", secs[k]); exit(1); }
+        ask(o, BTN_GO); assert(asks_done(o, 4000)); run(500); assert(!H.seat[so].stand);
+    }
+    printf("  ok: a request made just before a cut of 1, 5 or 12 s still reaches the room\n");
+    all_same("requests across a long cut");
+}
 int main(int argc, char **argv) {
     if (argc < 2) return 1;
     setvbuf(stdout, NULL, _IONBF, 0); // a failed check still shows the lines before it
     if (!strcmp(argv[1], "lagtest")) { lagtests(); return 0; }
+    if (!strcmp(argv[1], "hotspot")) { if (getenv("HOT")) sscanf(getenv("HOT"), "%d %d %d %d %d", &hot_leg.delay, &hot_leg.jitter, &hot_leg.loss, &hot_leg.stall_every, &hot_leg.stall_ms); hotspot_stories(); return 0; }
     if (!strcmp(argv[1], "net")) {
-        guesses(); pause_buttons(); chosen_teams(); team_parties(); hints(); records(); park_stories(); extras_stories(); wish_stories(); hold_stories(); boss_stories(); starter_stories(); opener_cut(); net_review_stories(); full_join_story(); review_stories(); looks_stories(); break_stories(); fixer_stories(); take_stories(); net_away_stories(); pingpong_teams(); server_stories(); stories();
+        pause_rules(); if (!getenv("NO_HOT")) hotspot_stories(); guesses(); pause_buttons(); chosen_teams(); team_parties(); hints(); records(); park_stories(); extras_stories(); wish_stories(); hold_stories(); boss_stories(); starter_stories(); opener_cut(); net_review_stories(); full_join_story(); review_stories(); looks_stories(); break_stories(); fixer_stories(); take_stories(); net_away_stories(); pingpong_teams(); server_stories(); stories();
         for (int g = 0; g < game_count; g++) { again_stories(g); alone_story(g, HOWTO); alone_story(g, COUNT); }
         printf("  ok: Play again in %d games, also when someone leaves or joins on the results; alone in the how-to or 3-2-1: the lobby\n", game_count);
         struct Wifi good = { 3, 6, 0, 0 }, ok = { 6, 20, 2, 400 }, bad = { 15, 50, 10, 100 }, hotspot = { 60, 70, 5, 60 }, steady = { 70, 10, 1, 0 };

@@ -43,6 +43,17 @@ Open a room, press A at the game cabinet in front of the tree, choose CPUs and p
 - Teams: are 2 against 1 and 3 against 2 fair?
 - Hand it to someone who never played, and say nothing. Where do they get stuck?
 
+## New in version 26: who pauses
+Decision 0150. Only the boss (whoever picked the game) pauses for everyone now. Best tried on one weak phone hotspot, like last time, and then far away.
+1. **START as the boss:** in a game, the boss presses START. The game stops for everyone, and the others see "Adam paused the game" and "Adam can go on". The menu's first line says "Keep playing" and stays that way: no flicker, and it never closes by itself. Leave it open for a minute: it stays.
+2. **What the boss sees:** at the top of that menu, everyone's face with their bars. With good Wi-Fi it says "Everyone's connection is good". Walk one Miyoo far from the hotspot: its bars turn yellow or red in the boss's menu. In the game itself the boss also sees the bad-connection tag of anyone, the others only their own.
+3. **Going on:** the boss picks "Keep playing" (or presses B or START again): 3-2-1 and it goes on for everyone. Nobody else can let it go on, except by holding A after 30 seconds if the boss walked off (like before).
+4. **START from anyone else:** their own menu opens with "Back" at the top, and the game goes on for everyone. Their character stands still while the menu is open. It never closes by itself. "Back" (or B) goes back into the game.
+5. **Everything else in the menu, on the weak hotspot:** "Take a break", "Back to the park" and "Someone can't play?" from the boss, a wish at the cabinet, L/R on the cabinet's tabs, "Change who you are". Each one should happen once, every time, even if it takes a second.
+6. **A long cut right after a choice:** in a game, choose START > "Take a break", then at once turn that Miyoo's Wi-Fi off for about 15 seconds and on again. When it is back, the break should still happen (a CPU plays for you). The same with the boss's "Keep playing": the game should go on for everyone once the boss's Miyoo is back.
+7. **A short freeze:** on the weak hotspot, when the game stands still for a moment, the small tag in the top right corner should show your bars empty at once (red), not only after 2 seconds.
+8. **Very bad connections:** if one Miyoo's connection is so slow that walking feels stuck, tell Claude how bad it was (how many bars, what you were doing). There is a known limit there that needs a decision.
+
 ## New in version 25: the Park server
 Decision 0147. A Park server room is played through our server in Chicago, not through anyone's Miyoo. Only for the holidays: someone presses "on" first (the GitHub button, see `docs/park-server-setup.md`).
 1. **The tabs:** "Join a room" has four tabs now: Nearby, Home Wi-Fi, Direct (Far away's new name) and Park server, each with one line saying what it is. "Open a room" has the same four. Is each line clear? With the server off, the Park server tab says "The server is off. It runs over the holidays. Try Direct.", and opening a Park server room says the same. Try that first, before the server is on. With the server on, the line says "Best for people in different houses"; if the Miyoo couldn't ask the server (Wi-Fi trouble), it says "Couldn't check the Park server. Check the Wi-Fi, or try Direct."
@@ -90,7 +101,7 @@ Nobody has heard the new songs and sounds yet. Which ones are too loud, ugly or 
 3. **Results:** keep tapping A when a game ends. Can everyone still read the points? After any game, A on Start! plays it again.
 4. **Paint the Snow and Hot Present:** walk diagonally, let go, and throw. It should go diagonally.
 5. **Nothing happens by itself:** in Ping Pong with 2 people, don't serve for 2 minutes. It should just wait.
-6. **START in a game** pauses it for both. The other one sees who paused. Try it while holding A for a smash, as the host and as the one who joined.
+6. **START in a game** pauses it for both. The other one sees who paused. (Since version 26 only the boss pauses: see "New in version 26".) Try it while holding A for a smash, as the host and as the one who joined.
 7. **Lost connection:** walk far away with one Miyoo, or turn it off in the middle of a game. After 2 seconds the other one says "Waiting for...". Come back (after turning it off: join the same room again). You should have your place and score, after 3-2-1. Too fast, too slow, too often?
 8. **The third time in one game** a CPU plays for you until you are back. Is it clear who is played by a CPU?
 9. **The boss's START menu** (since version 24 the boss is whoever picked the game, not the one who opened the room): "Someone can't play?" is only there in a game, from the 3-2-1 to the results. Try all three choices. Are the words clear?
@@ -140,7 +151,7 @@ Everything below was tuned with bots only. **The big question for every game: do
 **Music, Settings and buttons**
 - **SELECT** anywhere (menus, lobby, in a game): the music stops or starts, and a small "♪ Off"/"♪ On" tag shows for about a second, in the bottom line left of the hints, or at the top right when the hints are too wide. The game itself must not notice: SELECT in the middle of Ping Pong does nothing to your paddle. Only your Miyoo goes quiet.
 - **Settings:** the 4th card on the Multi-player screen, and "Settings" in the START menu in a room or a game. Try music off, sound effects off, and both volumes (Left/Right, or A for louder). Turn the Miyoo off and on: the settings must still be there.
-- **Settings in a game:** START (the game pauses for everyone and says who paused), Settings, change the volume, B, then START: the game goes on with the 3-2-1 as before. "Change who you are" is grey there ("In the lobby").
+- **Settings in a game:** START (for the boss the game pauses for everyone and says who paused; since version 26 anyone else's game goes on), Settings, change the volume, B, then START: the game goes on with the 3-2-1 as before. "Change who you are" is grey there ("In the lobby").
 - **Settings in the lobby:** "Change who you are" puts you on "Who are you?", like B does.
 - **Buttons:** Records moved from SELECT to Y on the Multi-player screen. In the game list before hosting, X changes how many people (it was SELECT). Every bottom line lists A first, then B, then X, Y, L/R, START. Does any hint run off the screen?
 
@@ -262,7 +273,7 @@ From Adam's third feedback round (decision 0132). Again tuned with bots only: sa
 1. **Choosing teams:** host Ice Hockey, press A on the teams button until "Choose teams", add some CPUs. CPUs have a grey row and "CPU". Up/Down moves the red frame onto a CPU (or yourself), Left/Right moves it to the other team. Try 1 against 4: it starts with no extra CPU. Put everyone on one team: "Each team needs a player!".
 2. **Team results:** after any team game each team has a column: the team's total on top, then everyone with their own number, best first (goals, points, pulls, cookies, spots, KOs, hits, km/h). Try 5 v 5 and 1 v 4. Can you read it?
 3. **Snow Fort in teams:** pick it from the Teams tab with exactly 3 people, Choose teams, play, and check the results show everyone's hits under the team's total. In Party Mode it is everyone for themselves.
-4. **X and Y** work in games now (Snow Brawl jumps). Pause with START in the middle of a jump: after the 3-2-1 a held X does nothing until pressed again.
+4. **X and Y** work in games now (Snow Brawl jumps). Pause with START (as the boss, since version 26) in the middle of a jump: after the 3-2-1 a held X does nothing until pressed again.
 
 **Games**
 5. **Stop the Clock** (rebuilt, seen from the side): with 10 (CPUs are fine), find your button in the get-ready picture (yellow rim and "you"), hop with A without moving. Step on your button a little before 0: the round ends the moment the hidden clock reaches 0, and anyone not stopped shows "over" in red and gets nothing ("Too late: you went over 0!"). Have someone walk onto your button early: "You were 9.66 seconds off", the real time. The how-to demo shows one person going over.
