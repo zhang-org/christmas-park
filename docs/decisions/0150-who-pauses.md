@@ -28,3 +28,8 @@ The host drops buttons that arrive too late (net.c, `LATE`), and core.c sent the
 - **Someone leaving never changes the results.** Places and team wins come from the whole game, everyone who played counts, and the results page stays as it was when the game ended: the person who left stays on it (marked as gone). Leaving only changes who is in the room: Play again, the teams, the park map and everything after. (If that turns out to be too much, fall back to: scores as they stood, leavers just not shown.)
 - **A mid-party joiner replaces the extra CPU:** they join the side with fewer people and take that side's extra CPU's place.
 - **Late taps never spill into the next screen:** taps that were waiting when the screen changes are dropped.
+
+## Claude's calls on the Park server (2026-12-12, Adam can change them)
+
+- **A Park server room comes back after the server restarts** (a Fly.io move or crash): the Miyoo that opened the room keeps its opener ticket, and the room code service can give the opener a fresh one for the same code (it proves it with the room's secret). The others rejoin as usual.
+- **A Park server room lives as long as the server keeps it (6 hours),** so the room code and the tickets last 6 hours too, not 4. When a room is too old: "This room is too old. Leave and open a new one."
