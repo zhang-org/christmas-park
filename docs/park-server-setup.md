@@ -1,6 +1,6 @@
-# Setting up the Park server (Fly.io, Chicago)
+# Setting up the Park server (Fly.io, northern Virginia)
 
-The Park server is our own small computer in a data centre in Chicago. It runs the games for "Park server" rooms, so nobody's home Wi-Fi sits in the middle ([decision 0147](decisions/0147-server-rooms.md)). It costs money only while it's on, so we turn it on for the holidays and off afterwards, with a button on GitHub.
+The Park server is our own small computer in a data centre in northern Virginia. It runs the games for "Park server" rooms, so nobody's home Wi-Fi sits in the middle ([decision 0147](decisions/0147-server-rooms.md)). It costs money only while it's on, so we turn it on for the holidays and off afterwards, with a button on GitHub.
 
 You do the setup **once**, and the button works for Adam and Charly after that. It takes about 20 minutes. You need:
 
@@ -110,13 +110,13 @@ If the `.fly.dev` name ever doesn't work, use the address instead: on Fly.io's D
 5. Click the green **Run workflow**.
 6. After a few seconds a new line appears in the list. Click it to watch. The first time takes about 5 to 10 minutes (it builds the server, makes the app and gets its address); later it takes about 3 to 5.
 7. A green check means it's on. At the bottom of the run's page, the **Park server** box says:
-   - Machines in Chicago: **1 started**
+   - Machines in Virginia: **1 started**
    - Own IPv4 address: **yes**
    - The app's .fly.dev name points to that address: **yes**
    - The server answers there (UDP, the real test): **yes**
    - What the Miyoos see: **ON, rooms open: 0**
 
-   The button itself sends the server a test packet over the internet and waits for its answer, so a green check means UDP really works in Chicago. If the name line says **no**, put the address itself in `PARK_SERVER` (the paragraph just above Step 7). The first time, also try a real Park server room on two Miyoos before anything goes on the gift cards.
+   The button itself sends the server a test packet over the internet and waits for its answer, so a green check means UDP really works there. If the name line says **no**, put the address itself in `PARK_SERVER` (the paragraph just above Step 7). The first time, also try a real Park server room on two Miyoos before anything goes on the gift cards.
 
 A red cross means something went wrong: see [If something goes wrong](#if-something-goes-wrong).
 
@@ -125,7 +125,7 @@ A red cross means something went wrong: see [If something goes wrong](#if-someth
 ## Is it on?
 
 - Run the button with **status** (steps 1 to 5 above, pick **status**). It changes nothing, and the box at the bottom says what's going on.
-- Or on Fly.io: Dashboard -> click the app -> **Machines**: one machine, "started", in `ord` (Chicago). Its **Logs** (in the app's menu, "Monitoring" or "Logs") show lines like `[1234] opened` when someone opens a room. People's addresses are never in the logs.
+- Or on Fly.io: Dashboard -> click the app -> **Machines**: one machine, "started", in `iad` (Virginia). Its **Logs** (in the app's menu, "Monitoring" or "Logs") show lines like `[1234] opened` when someone opens a room. People's addresses are never in the logs.
 
 ## Turn it off
 
@@ -134,7 +134,7 @@ Run the button with **off**. The server stops at once, and the Miyoos' Park serv
 ## After the holidays: make sure it costs nothing
 
 1. Run the button with **off-for-the-year**. It turns the server off and gives the address back.
-2. Check: the box at the bottom says **Machines in Chicago: none** and **Own IPv4 address: no**.
+2. Check: the box at the bottom says **Machines in Virginia: none** and **Own IPv4 address: no**.
 3. A few days later, look at Fly.io's **Billing** page: nothing should be added any more after that day.
 4. Optional: on Fly.io, delete the token (Dashboard -> Tokens -> the bin next to `github-park-server`), and remove the card (Billing). Next year, add a card and a new token (steps 2, 4 and the `FLY_API_TOKEN` secret in step 5), and run **on**: it gets a new address by itself, and the `.fly.dev` name in step 6 still works.
 
@@ -144,7 +144,7 @@ Fly.io bills by the second. The machine and address prices are the ones decision
 
 | What | Price | For a week |
 |---|---|---|
-| The server (smallest machine, shared CPU, 256 MB, Chicago) while it's on | $2.19 a month | about $0.50 |
+| The server (smallest machine, shared CPU, 256 MB, Virginia) while it's on | $2.19 a month | about $0.50 |
 | Its own IPv4 address (UDP needs one) while you keep it, also when it's off | $2 a month | about $0.50 |
 | Data: about 1 GB for 8 people playing an hour | a few cents a GB (not checked) | a few cents |
 | Building the server | free (GitHub does it) | $0 |

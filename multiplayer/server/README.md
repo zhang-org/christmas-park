@@ -1,6 +1,6 @@
 # The Park server
 
-Our own server for "Park server" rooms ([decision 0147](../../docs/decisions/0147-server-rooms.md)). It runs on Fly.io in Chicago (`ord`) only over the holidays; a GitHub button turns it on and off. Setting it up: [docs/park-server-setup.md](../../docs/park-server-setup.md).
+Our own server for "Park server" rooms ([decision 0147](../../docs/decisions/0147-server-rooms.md)). It runs on Fly.io in northern Virginia (`iad`; Fly.io closed Chicago to new machines) only over the holidays; a GitHub button turns it on and off. Setting it up: [docs/park-server-setup.md](../../docs/park-server-setup.md).
 
 It does the host's job for each room: it is `../park/net.c` as the host, with `room.c` and every game, without a screen, sound or a person of its own. Each packet from a Miyoo crosses one home connection, not two, and nobody's Wi-Fi is in the middle.
 

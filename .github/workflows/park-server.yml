@@ -1,6 +1,6 @@
 # The Park server's on/off button (decision 0147). Actions tab -> "Park server" -> Run workflow -> pick one:
 #   status            is it on? How many rooms are open? (changes nothing)
-#   on                builds the newest server from main and starts it in Chicago (ord). The first time it also
+#   on                builds the newest server from main and starts it in northern Virginia (iad). The first time it also
 #                     makes the Fly.io app and gets its IPv4 address
 #   off               stops it: no machine runs, so it costs almost nothing (the address stays, about $2 a month)
 #   off-for-the-year  off, and gives the address back too: then it costs nothing at all

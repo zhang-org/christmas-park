@@ -1,7 +1,7 @@
 # The Park server on Fly.io (decision 0147). The GitHub button (.github/workflows/park-server.yml) uses this file.
 # No "app = ..." line on purpose: the app's name gives away the server's address, and this repo is public. The button
 # takes it from the GitHub secret FLY_APP_NAME. Setup: docs/park-server-setup.md.
-primary_region = "ord" # Chicago, the closest to the family (0147)
+primary_region = "iad" # northern Virginia: Fly.io closed Chicago (ord) to new machines in 2026 (0149)
 kill_signal = "SIGTERM"
 kill_timeout = 5
 

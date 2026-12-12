@@ -55,7 +55,7 @@ status() {
     set -- $(ask status | tr '\n' ' ')
     case "${1:-}" in on) said="ON, rooms open: ${2:-0}" ;; off) said="OFF" ;; *) said="couldn't ask the room code service" ;; esac
     [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "## Park server" >> "$GITHUB_STEP_SUMMARY"
-    summary "Machines in Chicago: $machines"
+    summary "Machines in Virginia: $machines"
     summary "Own IPv4 address (about \$2 a month): $v4"
     summary "The app's .fly.dev name points to that address: $name"
     summary "The server answers there (UDP, the real test): $udp"
@@ -80,14 +80,14 @@ on() {
         hide
     fi
     printf 'FAMILY_KEY=%s\nPARK_URL=%s\n' "$FAMILY_KEY" "$PARK_URL" | fly secrets import --stage >/dev/null || return 1
-    echo "Building and starting the server in Chicago (a few minutes)"
+    echo "Building and starting the server in Virginia (a few minutes)"
     local log; log=$(mktemp)
     fly deploy . --config multiplayer/server/fly.toml --dockerfile multiplayer/server/Dockerfile \
         --local-only --ha=false --strategy immediate --wait-timeout 5m > "$log" 2>&1
     local ok=$?
     grep -viE 'https?://|hostname|[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' "$log" | tail -40; rm -f "$log"
     [ $ok = 0 ] || { echo "::error::The deploy failed (see above)."; return 1; }
-    fly scale count 1 --region ord --yes >/dev/null || return 1
+    fly scale count 1 --region iad --yes >/dev/null || return 1
     local t=0
     until up; do
         t=$((t + 1)); [ $t -lt 20 ] || { echo "::error::It started, but doesn't answer over UDP at its own IPv4 address. See docs/park-server-setup.md, 'If something goes wrong'."; return 1; }

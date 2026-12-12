@@ -115,8 +115,8 @@ stop_fakes() { kill $web; [ ! -f "$fake/pid" ] || kill "$(cat "$fake/pid")"; }
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; cat "$fake/out"; stop_fakes; exit 1; fi; }
 leaks() { ! grep -qE '203\.0\.113\.[78]|2001:db8|secret-app-name|127\.0\.0\.1' "$fake/out"; }
 button status; check "status before anything: no app, off" 'grep -q "no app yet" "$fake/out" && grep -q "see: OFF" "$fake/out" && leaks'
-button on; check "on: makes the app, gets an IPv4, keys, deploys, starts one machine in ord" \
-    'grep -q "^apps create secret-app-name" "$fake/calls" && [ -f "$fake/v4" ] && [ "$(cat "$fake/secrets")" = "FAMILY_KEY PARK_URL " ] && grep -q "^deploy . --config multiplayer/server/fly.toml" "$fake/calls" && grep -q "^scale count 1 --region ord" "$fake/calls" && grep -q "is ON" "$fake/out"'
+button on; check "on: makes the app, gets an IPv4, keys, deploys, starts one machine in iad" \
+    'grep -q "^apps create secret-app-name" "$fake/calls" && [ -f "$fake/v4" ] && [ "$(cat "$fake/secrets")" = "FAMILY_KEY PARK_URL " ] && grep -q "^deploy . --config multiplayer/server/fly.toml" "$fake/calls" && grep -q "^scale count 1 --region iad" "$fake/calls" && grep -q "is ON" "$fake/out"'
 check "on: never prints the address, the app's name or PARK_URL" leaks
 check "on: the server really answers over UDP at its own IPv4, and the name points there" \
     'grep -q "answers there (UDP, the real test): yes" "$fake/out" && grep -q "points to that address: yes" "$fake/out" && ! grep -q "::warning::" "$fake/out"'
