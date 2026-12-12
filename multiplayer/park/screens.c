@@ -440,6 +440,47 @@ static void server_shots(void) {
     play(1, BTN_GO, 1); play(30, 0, 0); server_see(1); // seat 0's bad signal shows for the others
     r->server = 0; mode = NEAR; net.bars = ~0u;
 }
+
+static void nets_file(const char *const *lines_, int n) { // what wifi.sh nets writes: "signal kind flags name-in-hex"
+    FILE *f = fopen(run_file("nets"), "w");
+    for (int i = 0; i < n; i++) {
+        int sig; char kind, flags, name[40], hex[80];
+        sscanf(lines_[i], "%d %c %c %39[^\n]", &sig, &kind, &flags, name);
+        to_hex(name, hex);
+        fprintf(f, "%d %c %c %s\n", sig, kind, flags, hex);
+    }
+    fclose(f);
+}
+static void step_file(const char *t) { FILE *f = fopen(run_file("wifi.step"), "w"); fputs(t, f); fclose(f); }
+static void wifi_shots(void) { // 0151: Settings > Wi-Fi, the keyboard, joining, a failure
+    printf("wifi: from screen %d\n", count + 1);
+    static const char *const many[] = { "-45 s c URHome", "-66 s k Grandma's House", "-999 - u Adam's iPhone", "-60 s - Neighbour's \"Net\"", "-80 o - Library Guest",
+        "-65 e - School", "-70 w - Old Router", "-75 s - The Super Long Coffee Shop Wi-Fi", "-82 s - Neighbour 2", "-85 s - DIRECT-printer", "-88 o - Free Airport WiFi" };
+    net.status = NET_OFF; where = MENU; strcpy(wifi_name, "URHome");
+    go(SETTINGS); set_at = SET_WIFI; shot(); // the Wi-Fi line
+    go(WIFI); wf_mode = WF_LIST; net_count = 0; nets_read = 0; shot(); // looking
+    nets_read = 1; shot(); // nothing nearby
+    nets_file(many, 11); read_nets(); go(SETTINGS); set_at = SET_WIFI; shot(); go(WIFI); wf_mode = WF_LIST; // the name in Settings comes from the scan
+    wf_at = 0; shot(); wf_at = 1; shot(); wf_at = 2; shot(); wf_at = 3; shot(); wf_at = 7; shot(); wf_at = 10; shot(); // on it, remembered, far, others, scrolled
+    wf_at = 0; wf_flash = ticks + 100; shot(); wf_at = 2; shot(); wf_flash = 0; // Y on the one it is on, on one in use (u: it was on it last, far away)
+    wf_at = 1; wf_to = nets[1]; wf_mode = WF_FORGET; wf_yes = 0; shot(); wf_yes = 1; shot(); // forget?
+    wf_mode = WF_NOTE; wf_note = "Forgotten."; shot(); wf_note = "This Wi-Fi is too old (WEP).\nThe Miyoo can't join it."; shot();
+    kb_open(&nets[3], 0); shot(); strcpy(wf_pass, "snow flake 4"); kb_row = 2; kb_col = 4; shot(); // the keyboard
+    kb_page = 1; kb_row = 4; kb_col = KB_SHIFT; shot(); kb_caps = 1; shot(); kb_caps = 0; kb_page = 2; strcpy(wf_pass, "p\"a#s{|}~^_`\\x<@>"); kb_row = 3; kb_col = 5; shot(); // capitals, symbols
+    kb_hide = 1; kb_row = 4; kb_col = KB_SHOW; shot(); kb_hide = 0; kb_page = 0; // hidden
+    strcpy(wf_pass, "a very long password that goes on and on and on, to the end"); kb_row = 4; kb_col = KB_OK; shot();
+    strcpy(wf_pass, "short"); wf_flash = ticks + 100; shot(); wf_flash = 0; memset(wf_pass, 0, sizeof wf_pass);
+    strcpy(wf_prev, "URHome"); wf_mode = WF_JOINING;
+    const char *const steps[] = { "look", "join", "check", "address", "back" };
+    for (int i = 0; i < 5; i++) { step_file(steps[i]); shot(); }
+    wf_mode = WF_FAILED; strcpy(wf_why, "password"); shot(); strcpy(wf_why, "gone"); shot(); strcpy(wf_why, "address"); shot(); strcpy(wf_why, "none"); wf_prev[0] = 0; shot();
+    wf_mode = WF_NOTE; wf_note = "Joined!"; since = 0; shot(); wf_mode = WF_LIST;
+    { // the hints of each line fit (screens.sh warns over 236)
+      kb_open(&nets[3], 0); for (kb_row = 0; kb_row < 5; kb_row++) { kb_col = 0; draw(); }
+      wf_mode = WF_LIST; }
+    say("This Miyoo isn't on Wi-Fi.\nPick one in Settings: Wi-Fi.", CODE); shot(); // where the other screens send them now
+    unlink(run_file("nets")); unlink(run_file("wifi.step")); wifi_name[0] = wf_here[0] = 0; net_count = 0;
+}
 int main(int argc, char **argv) {
     ticks = 100;
     if (argc > 1) dir = argv[1];
@@ -490,7 +531,7 @@ int main(int argc, char **argv) {
     open_room(3, named("Present Stack") | ENDLESS); net.bars = ~0u << 6 | 1 << 4 | 2 << 2; see(0); scores_load("/dev/null"); play(1, BTN_A, 0); ready(); play(200, 0, 0); see(1); while (r->phase != RESULT) play(1, 0, 0);
     r->m.points = 37; scores_add(r, 0); r->run++; r->m.points = 52; scores_add(r, 0); play(100, 0, 0); see(0); net.bars = ~0u;
     open_room(4, 1); net.seat = 0; hosting = 1; menu(1, 0); asked = DO_LEAVE; menu(4, 0);
-    net.seat = 2; hosting = 0; menu(1, 0); set_at = SET_WHO; menu(5, 0); set_at = 0; net.seat = 0; hosting = 1; // a guest's Settings in the lobby
+    net.seat = 2; hosting = 0; menu(1, 0); set_at = SET_WHO; printf("settings in a room: screen %d\n", count + 1); menu(5, 0); set_at = 0; net.seat = 0; hosting = 1; // a guest's Settings in the lobby. Wi-Fi is grey there (0151)
     if (PARTY_MAX < 10) goto done;
     open_room(10, PARTY); play(1, BTN_A, 0);
     while (r->phase != RESULT) { if (r->phase == HOWTO) ready(); play(1, 0, 0); }
@@ -498,6 +539,6 @@ int main(int argc, char **argv) {
     for (int p = 0; p < 10; p++) r->seat[p].points = 3 + (p * 7) % 11;
     r->phase = PODIUM; r->timer = 400; see(8); see(0);
 done:
-    pingpong_shots(); audit2_shots(); park_shots(); away_shots(); extras_shots(); review_shots(); again_shots(); team_shots(); waiting(); wishes_shots(); looks_shots(); records_shots(); team_party_shots(); server_shots(); pause_shots(); // pingpong_shots, audit2_shots and looks_shots before records_shots: it dresses games (dressed[] holds 8)
+    wifi_shots(); pingpong_shots(); audit2_shots(); park_shots(); away_shots(); extras_shots(); review_shots(); again_shots(); team_shots(); waiting(); wishes_shots(); looks_shots(); records_shots(); team_party_shots(); server_shots(); pause_shots(); // pingpong_shots, audit2_shots and looks_shots before records_shots: it dresses games (dressed[] holds 8)
     printf("%d screens\n", count);
 }

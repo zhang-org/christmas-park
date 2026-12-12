@@ -42,6 +42,7 @@ done_() { # puts the Wi-Fi and the buttons back
     [ -f /tmp/park/wifi.pid ] && sh $dir/wifi.sh restore >>/tmp/park/wifi.log 2>&1
 }
 mkdir -p /tmp/park; rm -f /tmp/park/next /tmp/park/wifi.pid /tmp/park/status /tmp/park/wifi.log
+sh $dir/wifi.sh remember >>/tmp/park/wifi.log 2>&1 </dev/null & # 0151: remembers the Wi-Fi it is on, puts every remembered one into Onion's file
 trap 'done_; exit 1' INT TERM
 cat > /tmp/park/ra.cfg <<C
 config_save_on_exit = "false"

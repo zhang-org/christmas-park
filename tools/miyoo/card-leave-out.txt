@@ -39,3 +39,6 @@
 ^Saves/[^/]*/(romScreens|play_activity)/.
 ^Saves/[^/]*/lists/.*\.(lpl|lrtl|json)$
 ^Screenshots/.
+
+# the Wi-Fi networks a Miyoo remembers, with their passwords (decision 0151): a gift card starts with none
+(^|/)christmas_park_wifi(/|$)

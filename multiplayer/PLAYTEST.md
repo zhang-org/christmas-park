@@ -5,7 +5,7 @@ For Adam and Charly. Bots found what was broken or unfair; only you can tell if 
 ## First: does it connect?
 
 1. **Nearby** (both in one room): one opens a room, the other joins. Nothing needs Wi-Fi.
-2. **Direct** (each at home; called "Far away" before version 25): both Miyoos on Wi-Fi first (Onion's Settings). Whoever opens the room picks Direct and reads out the code.
+2. **Direct** (each at home; called "Far away" before version 25): both Miyoos on Wi-Fi first (Settings, then Wi-Fi, in Multi-player; or Onion's Settings). Whoever opens the room picks Direct and reads out the code.
 3. **Park server** (each at home, only when the server is on): like Direct, but the room is on our server. See "New in version 25".
 4. Back on the park map, press A at the game cabinet and play **Party Mode** with 3 games.
 5. Press START in a room, and leave. Then join again.
@@ -42,6 +42,22 @@ Open a room, press A at the game cabinet in front of the tree, choose CPUs and p
 - How long do the first ones out wait? Do they keep playing (snowballs, clouds), or look away?
 - Teams: are 2 against 1 and 3 against 2 fair?
 - Hand it to someone who never played, and say nothing. Where do they get stuck?
+
+## New: saved Wi-Fi
+
+Decision 0151. The Miyoo remembers every Wi-Fi it was on, and joins whichever is in range by itself, also outside Christmas Park. Keep your hotspot on with SSH while you try this: if anything goes wrong, the Miyoo should always come back to the hotspot.
+
+1. **Remembering:** with the Miyoo on your hotspot, open Multi-player and close it again. Then, in Onion's own Wi-Fi settings, join your home Wi-Fi. Open Multi-player and close it again. Now walk out of the home Wi-Fi's reach (or turn it off): the Miyoo should move to the hotspot by itself, without typing the password.
+2. **The Wi-Fi screen:** Multi-player, Settings, Wi-Fi. Is the one it is on at the top with "On"? Are the remembered ones under "My networks" and the rest under "Other networks"? Do the bars look right when you walk away?
+3. **A new network:** pick one under "Other networks" with a lock. Type its password on the keyboard: Shift (or L or R) makes the next letter a capital, press it twice for CAPS; Y is a space; #+= has the symbols; Hide hides it; B deletes, and keeps deleting while you hold it; START or OK joins. Does it say "Joined!"? Is it under "My networks" afterwards?
+4. **A wrong password:** pick a network and type a wrong password. It should say "The password didn't work" and "Still on" your hotspot within about a minute, and SSH should still reach the Miyoo. Press A: what you typed should still be there, so you can fix one letter.
+5. **Out of reach:** a remembered one far away shows grey "Not here", and A does nothing.
+6. **Forget:** Y on a remembered network, then "Yes, forget it". It moves down to "Other networks" (or goes, if it isn't nearby). Y on the one it is on says "You're on it. Join another first". A on it does nothing (no buzz).
+7. **In a room:** START, Settings: the Wi-Fi line is grey ("Not in a room").
+8. **Rooms still work:** Nearby, Home Wi-Fi and Direct, right after using the Wi-Fi screen.
+9. **SSH with the screen open:** keep an SSH window to the Miyoo open, open the Wi-Fi screen and leave it for 2 or 3 minutes. Does SSH stay smooth? (It scans every 20 s while on a Wi-Fi.)
+10. **For Claude, over SSH:** run `sh /mnt/SDCARD/ChristmasPark/wifi.sh selftest`. The numbers before and inside the brackets should be the same. It changes nothing. Until it does, Wi-Fi names with letters like é are skipped, not saved.
+11. Tell Claude whether the list fills in while the Miyoo is on a Wi-Fi (the chip sometimes refuses to scan then), and how long a wrong password takes.
 
 ## New in version 26: who pauses
 Decision 0150. Only the boss (whoever picked the game) pauses for everyone now. Best tried on one weak phone hotspot, like last time, and then far away.
