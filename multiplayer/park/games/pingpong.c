@@ -73,6 +73,7 @@ typedef struct {
     Seen seen[SEEN];           // the start of the last SEEN steps
     int32_t longest;           // the most hits in one rally, for the results page (0140): only counted, it changes nothing
     int32_t bot[2];            // teams (0146): the buttons of the CPU that finishes a side's match for someone who left (m->here 0)
+    int32_t idle;              // 0150 (second audit): frames the serve waited for a person who pressed nothing. At IDLE_SERVE a CPU serves for them
 } Table;
 
 #define TABLES 5 // teams: at most 5 against 5
@@ -88,6 +89,7 @@ typedef struct {
     int8_t in[MAXP];     // in the game at the start (to know who left)
     int32_t wins[2], points[2]; // by team: matches won, points over all its matches
     Table t[TABLES];
+    int16_t still[MAXP]; // 0150 (second audit): the pick screen: frames without a button from them. At IDLE_PICK a CPU picks for them (they count as a CPU there)
 } Pong;
 #define CPU_MARK (BTN_L | BTN_R | BTN_X | BTN_Y) // what cpu() holds on the pick screen: "I'm a CPU, pair me with anyone". A person never needs all four
 #define FAST 0x8000      // room.c's DEMO_SKIP: the how-to skips the pick screen and the "Get ready"
@@ -96,6 +98,11 @@ typedef struct {
 #define HOLD_PAIR 90     // the boss (m->boss) holds A this long: the rest are paired at random (like the room's HOLD_GO)
 #define INTRO_FRAMES 90
 #define WIN_SCORE 4096   // m->score in teams: wins * WIN_SCORE + points
+// Ping Pong never waits for ever (Adam, 0150's second audit): 20 seconds without a button from the one who serves (or who still has to pick), and a CPU
+// serves (or picks) for them. 20, not 10, so a short connection problem doesn't hand it over. Points and win-by-2 stay. Their START menu may be open
+// (m->menus): the other player's hint says so
+#define IDLE_SERVE 1200
+#define IDLE_PICK 1200
 
 
 
@@ -596,10 +603,12 @@ static int finished(const Table *g) { return g->phase == DONE && g->timer >= DON
 static int cpu_table(const Table *g, const Match *m, int p, int held);
 static void table_step(Pong *P, int k, Match *m) {
     Table *g = &P->t[k];
-    int buttons[2];
+    int buttons[2], server = g->seat[g->server];
+    if (g->phase == SERVE && m->here[server] && !P->finish && !m->pressed[server]) g->idle += g->idle < IDLE_SERVE; else g->idle = 0; // any button: theirs again.
+        // Only new presses count, on purpose: a held A serves by itself (the aim bar runs out), and a stuck button or a thumb resting on the D-pad must not make it wait for ever
     for (int s = 0; s < 2; s++) {
         int q = g->seat[s];
-        if (m->here[q] && !P->finish) { buttons[s] = m->held[q]; g->lag[s] = clampi(m->lag[q], 0, LAG_MAX); continue; }
+        if (m->here[q] && !P->finish && !(s == g->server && g->idle >= IDLE_SERVE)) { buttons[s] = m->held[q]; g->lag[s] = clampi(m->lag[q], 0, LAG_MAX); continue; }
         buttons[s] = g->bot[s] = cpu_table(g, m, q, g->bot[s]); // they left (teams), or the boss let CPUs finish (0148): a CPU finishes their match (0146), from this state only, like cpu()
         g->lag[s] = 0;
     }
@@ -636,7 +645,10 @@ static void pair_rest(Pong *P, Match *m) { // at random, from the seed
 }
 static int all_bots(const Pong *P, const Match *m) { for (int p = 0; p < MAXP; p++) if (free_(P, m, p) && !P->bot[p]) return 0; return 1; }
 static void pick_step(Pong *P, Match *m) {
-    for (int p = 0; p < MAXP; p++) P->bot[p] = m->here[p] && m->held[p] == CPU_MARK;
+    for (int p = 0; p < MAXP; p++) { // a CPU, or someone who pressed nothing for IDLE_PICK frames: a CPU picks for them (0150), until their next button
+        P->still[p] = !m->here[p] || m->pressed[p] ? 0 : P->still[p] + (P->still[p] < IDLE_PICK);
+        P->bot[p] = m->here[p] && (m->held[p] == CPU_MARK || P->still[p] >= IDLE_PICK);
+    }
     for (int p = 0; p < MAXP; p++) { // in seat order: on the same frame the lower seat gets the one they both want, the other one hears a miss
         if (!free_(P, m, p)) continue;
         int them = !m->team[p], at = P->cur[p], b = m->tick >= PICK_WAIT && !P->bot[p] ? m->pressed[p] : 0;
@@ -940,6 +952,9 @@ static void draw_table(const Table *g, const Match *m, int me_seat, int view) { 
     if (g->burst) put(v, &art_pp_burst, g->burst <= 7, spot_x(v, g->burst_at), spot_y(v, g->burst_at), 0);
     if (!g->tick) say_at(x, cy - 24, me_seat < 0 ? names[who(v, v->view)] : "You", YELLOW); // during the countdown
     if (g->phase == SERVE && g->server == v->view && me_seat >= 0) text_at(4, 168, g->aiming ? "Let go in the red box! Left/Right: aim" : "Hold A: fast serve  B: spin serve", WHITE);
+    else if (g->phase == SERVE && me_seat >= 0 && (m->menus >> g->seat[g->server] & 1 || g->idle >= IDLE_SERVE)) { // 0150: why the serve doesn't come. After 20 s a CPU serves for them
+        snprintf(line, sizeof line, g->idle >= IDLE_SERVE ? "A CPU serves for %s" : "%s has the menu open", names[m->who[g->seat[g->server]]]); text_at(4, 168, line, WHITE);
+    }
     if (g->flash) shade(0, 0, GW, GH, 0xFFFF, g->flash * 8 / 5); // PERFECT: white, fading
 }
 
@@ -985,7 +1000,11 @@ static void draw_pick(const Pong *P, const Match *m, int me) {
     if (P->hold) { rect(70, 147, 100, 3, RGB(16, 24, 72)); rect(70, 147, P->hold * 100 / HOLD_PAIR, 3, RGB(48, 200, 88)); } // the boss holds A: the rest at random
     if (mine) ui_hint(me == m->boss && left > 2 ? "A: Play them  Hold A: Pair all  +: Choose" : "A: Play them  +: Choose");
     else if (me >= 0 && me == m->boss && left > 1) ui_hint("Hold A: Pair the rest at random");
-    else ui_hint("Waiting for the others to pick");
+    else {
+        int open = -1; // 0150: someone who still has to pick has their START menu open (after 20 s a CPU picks for them)
+        for (int p = 0; p < MAXP && open < 0; p++) if (free_(P, m, p) && m->menus >> p & 1) open = p;
+        if (open >= 0) { snprintf(t, sizeof t, "%s has the menu open", names[m->who[open]]); ui_hint(t); } else ui_hint("Waiting for the others to pick");
+    }
 }
 static void draw(const void *state, const Match *m, int me) {
     const Pong *P = state;

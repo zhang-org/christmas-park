@@ -8,6 +8,8 @@
 // What a Miyoo sends the room (Row.in) is 16 bits: the game's buttons (GAME_KEYS), or one of these, which are never a game's button
 #define BTN_PAUSE 1024 // START in a game: only whoever has the host's powers (Room.boss) stops it for everyone (0150) ...
 #define BTN_GO 2048    // ... and only they let it go on (or who goes on for them, 0148). Requests like these travel with net_ask(), so a bad connection never loses one
+#define BTN_MENU 0x8000 // 0150 (second audit): sent instead of the buttons while someone's own START menu is open in a game that goes on. Never a button or a request:
+                        // the room only notes it (Room.menus, Match.menus), so the others' hint can say "Charly has the menu open"
 #define PARTY_MAX 10 // Adam, 2026-12-08. Only games that fit everyone in the room are picked
 #define PARTY game_count // the last entry of the game list
 #define ENDLESS 64 // a "choice" in the game picker is a game or PARTY, plus this for the endless version. Most functions here take a choice
@@ -51,8 +53,8 @@ enum { EXTRA_GAME = 1, EXTRA_PARTY }; // Seat.extra
 // late: joined during "GAME starts in 3..." or the teams screen (0145): not in that game, they walk the map and play the next one. played: played a game of this Party Mode
 // (a Team Party's win only counts for them). rest: a CPU plays for them (stand) and the map sat them on a bench (sit_down()), so back() stands them up.
 // brk: on a break they took or were put on (0148, take_break()): only their button brings them back, never a reconnection (a CPU that stands in for a lost
-// connection goes when it is back). pad: always 0
-typedef struct { uint8_t on, locked, cursor, ready, page, place, gain, side, cpu, stand, helped, drops, keep, extra, shown, late, played, rest, brk, pad; uint16_t mute; int16_t points, wait, wish; } Seat; // no gaps between the fields, or the copies differ
+// connection goes when it is back). aided: a CPU played for them in a game of this Party Mode (the podium says "CPU helped", 0150; their Party win still counts)
+typedef struct { uint8_t on, locked, cursor, ready, page, place, gain, side, cpu, stand, helped, drops, keep, extra, shown, late, played, rest, brk, aided; uint16_t mute; int16_t points, wait, wish; } Seat; // no gaps between the fields, or the copies differ
 // Someone on the park map (0145): cell by cell, like single player. cx, cy: the cell they stand on or walk to (32x32 cells of 16 px); left: tenths of a pixel to go
 // to get there. face: FACE_... run: B was held this frame. step: frames walked, for the picture. puff: frames left of the snow puff they appeared in (less than 0: the puff
 // they left in, where they stood). rest: a CPU's wait. sit: the bench they sit on + 1. Their snowball: ball, frames it flies (less than 0: frames its splat still lies on
@@ -76,8 +78,12 @@ typedef struct {
     int32_t news, news_who, news_at, news_by; // the last thing to tell everyone, about which character, and when. news_by: a second character ("Adam goes on for Charly")
     int32_t idle, idle_of;                   // 0148: frames without a button from whoever moves things on now (the picker at the cabinet, else the boss), and who that is (seat + 1)
     int32_t boss_gone, boss_back;            // 0150: frames the boss has been gone (BOSS_KEEP); the boss who went on a break in this game (seat + 1): back, the powers are theirs again
+    int32_t menus;                           // 0150 (second audit): whose START menu is open in the game now (bits; BTN_MENU), copied to Match.menus
+    int32_t cast, quit;                      // 0150 (second audit): who plays this game (bits, from its start; leaving before GO takes them out), and who of them left or was
+                                             // taken out since GO, or left the podium. The results and the podium stay as they ended: these people stay on them, marked "left"
     Walker walk[MAXP];
     Seat seat[MAXP];
+    Seat was[MAXP];     // 0150: the seat of someone in quit as it was when they left (a newcomer may sit there now): the results and the podium draw them from it
     uint16_t last[MAXP];
     Match m;
     _Alignas(8) uint8_t state[GAME_BYTES];

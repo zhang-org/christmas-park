@@ -33,6 +33,8 @@ static int wins, look = -1, look_list, who_from = MENU; // the records page's ta
 static uint32_t host_ip, far_ip, my_id; // far_ip: who tells us our address. my_id: this device's number, see net.h
 static int join_tab; // Join's tab: NEAR, LAN, FAR or SRV (decisions 0138, 0147)
 static int opener; // this Miyoo opened a Park server room. Everyone is a guest there (hosting is 0): the server is the host (0147)
+static char my_ticket[96]; static int too_old; // the Park server ticket we show (an opener keeps its own: it starts the room again on a restarted server, 0150);
+                                               // too_old 1: the room code service says the room is gone (older than its 6 hours), 2: it says the server is off
 static int srv_on = -1, srv_asking, srv_at, srv_wait; // the Park server tab: -1 not known yet, 0 off, 1 on, -2 couldn't ask; far.sh is asking; when it asked; when we showed our ticket
 static char gone_ssid[33]; static int gone_at; // a Nearby room that couldn't be joined: hidden for a minute (the chip lists closed rooms a while)
 static char wifi_name[40]; // the normal Wi-Fi this Miyoo is on, ready to draw (short enough, plain letters), or ""
@@ -264,6 +266,7 @@ static void fail(const char *why) {
     if (!hosting && mode == NEAR && *to.ssid) { snprintf(gone_ssid, sizeof gone_ssid, "%s", to.ssid); gone_at = ticks; }
     close_room(); wifi("off", ""); say(why, hosting || opener ? HOW : mode >= FAR ? CODE : ROOMS); } // back to where they can try again
 static void enter(void) {
+    too_old = 0;
     if (hosting) net_host(&net, link_send, &me_ctx, me_chr, game, (uint32_t)time(NULL) * 2654435761u), net.patient = mode == FAR;
     else net_join(&net, link_send, &me_ctx, me_chr, my_id);
     go(ROOM);
@@ -286,18 +289,19 @@ static int far_word(void) {
 static const char *const server_off = "The server is off.\nIt runs over the holidays.\nTry Direct."; // 0147
 // The version is a check number, not a count: it can't say which side is newer. A Miyoo copied before the server was deployed is the newer one
 static const char *const server_other = "The Park server has a different\nChristmas Park version.\nAsk Adam or Charly.";
-static int use_ticket(int opened) { // far.sh's answer: (for whoever opens the room, the code,) the ticket, the server's address. 0: no sense in it
-    char l[4][512];
+static int use_ticket(int with_code, int as_opener) { // far.sh's answer: (for whoever opens the room, the code,) the ticket, the server's address. 0: no sense in it
+    char l[4][512];                                     // as_opener: our ticket carries the game choice, for a server that starts the room (again)
     read_lines("far", l);
-    int k = opened;
-    if (opened) { if (strlen(l[0]) != 4) return 0; snprintf(code, sizeof code, "%.4s", l[0]); }
+    int k = with_code;
+    if (with_code) { if (strlen(l[0]) != 4) return 0; snprintf(code, sizeof code, "%.4s", l[0]); }
     char *colon = strrchr(l[k + 1], ':');
-    if (strlen(l[k]) < 20 || !strchr(l[k], '.') || !colon) return 0;
+    if (strlen(l[k]) < 20 || strlen(l[k]) >= sizeof my_ticket || strspn(l[k], "0123456789abcdef.hj") != strlen(l[k]) || !strchr(l[k], '.') || !colon) return 0; // it goes into far.sh's command line
     *colon = 0;
     uint32_t ip = inet_addr(l[k + 1]);
     if (ip == INADDR_NONE) ip = lookup(l[k + 1]); // the service gives an address, but a name works too
     if (!ip || ip == INADDR_NONE) return 0;
-    link_server(ip, atoi(colon + 1), l[k], me_chr, opened ? game : -1, my_id); // the ticket goes at once, and every 2 s after that (link.c)
+    link_server(ip, atoi(colon + 1), l[k], me_chr, as_opener ? game : -1, my_id); // the ticket goes at once, and every 2 s after that (link.c)
+    snprintf(my_ticket, sizeof my_ticket, "%s", l[k]);
     return 1;
 }
 static void server_linking(void) { // everyone, also who opened the room, is a guest of the server (net_join)
@@ -307,7 +311,7 @@ static void server_linking(void) { // everyone, also who opened the room, is a g
         if (!s) return;
         if (s == -2) { fail(server_off); return; }
         if (s == -3) { fail("No room has that code.\nAsk for the code again."); return; }
-        if (s < 0 || !use_ticket(opener)) { fail("Couldn't reach the Park server.\nCheck the Wi-Fi and try again."); return; }
+        if (s < 0 || !use_ticket(opener, opener)) { fail("Couldn't reach the Park server.\nCheck the Wi-Fi and try again."); return; }
         stage = 2; srv_wait = since;
     } else if (stage == 2) {
         int w = link_welcome(&version, NULL);
@@ -371,15 +375,21 @@ static void linking(void) { // runs until we are in the room
         enter();
     }
 }
+static int ticket_ended(void) { // CODE.EXP...: the Park server closes a room when its 6 hours (and its tickets) are up (0150)
+    const char *dot = strchr(my_ticket, '.');
+    return mode == SRV && dot && (long)time(NULL) >= atol(dot + 1) - 60;
+}
 static void find_host(void) { // the room is silent (for 2 seconds already): after 10 seconds and every 40 after that, connect the Wi-Fi again. Direct, also use the code again after 2 seconds and every 7 after that: our address or the host's may have changed
     static int at, step;
     char l[4][512], t[200];
-    if (!net.lost) { at = step = 0; return; }
+    if (!net.lost) { at = step = too_old = 0; return; }
     at = at % 2400 + 1;
     if (at == 600) { if (mode == NEAR) wifi("join", to.ssid); else wifi("lan", ""); }
-    if (mode == SRV) { // the ticket goes every 2 s by itself (link.c): that is how the server learns our new address. A new ticket every 7 s, in case ours is older than its 4 hours
-        if (at % 400 == 120 && step != 2) { snprintf(t, sizeof t, "server-join %s", code); far(t); step = 2; }
-        else if (step == 2 && at % 10 == 5 && far_word()) { if (far_word() > 0) use_ticket(0); step = 0; }
+    if (mode == SRV) { // the ticket goes every 2 s by itself (link.c): that is how the server learns our new address. A new one every 7 s, and the server's address again
+        // The opener never takes a joiner's ticket: only its own opener ticket starts the room again on a restarted server (a Fly.io move or crash, 0150).
+        // It proves it with that ticket and gets a fresh one. Both kinds run out with the room (6 hours): then the service says "none", and we say so
+        if (at % 400 == 120 && step != 2) { if (opener) snprintf(t, sizeof t, "server-renew %s %s", code, my_ticket); else snprintf(t, sizeof t, "server-join %s", code); far(t); step = 2; }
+        else if (step == 2 && at % 10 == 5 && far_word()) { int w = far_word(); if (w > 0) { too_old = 0; use_ticket(0, opener); } else if (w == -3) too_old = 1; else if (w == -2) too_old = 2; step = 0; } // 2: the server was turned off (no BYE since 0150): say so, keep trying
         return;
     }
     if (mode != FAR) return;
@@ -752,7 +762,8 @@ static void in_room(int held, int press, int time) { // time: see dpad_time()
     if (menu || leaving || look >= 0 || ui_browse >= 0 || start || net_asking(&net, CMD_TAKE)) swallow = GAME_KEYS; // also the A that went on for someone (0148)
     else if (r->thaw && r->thaw < 68) swallow = 0; // in the 3-2-1 the room must know what is really down: it takes care of surprises itself, see thaw(). Not sooner: "Back to the park" may still be on its way
     swallow &= held;
-    send = leaving || look >= 0 || ui_browse >= 0 ? 0 : held & (in_game(r) ? GAME_KEYS : 63) & ~swallow; // L, R, X and Y reach the games, never the menus
+    send = leaving && in_game(r) && net.seat >= 0 && r->m.here[net.seat] ? BTN_MENU : // 0150 (second audit): our START menu is open in a game: the others' hint can say so
+           leaving || look >= 0 || ui_browse >= 0 ? 0 : held & (in_game(r) ? GAME_KEYS : 63) & ~swallow; // L, R, X and Y reach the games, never the menus
     if (time > 20 && time % 8 > 4) send &= ~15; // let go for 3 frames, so the room sees a new press at 24, 32, ...
     if ((grid_open() || (picker() && !leaving && r->picking == 2)) && look < 0 && press & (KEY_L | KEY_R)) net_ask(&net, BTN_TAB | (press & KEY_L ? BTN_LEFT : BTN_RIGHT)); // each press once, however bad the connection (0150)
     static int alive_at = -1000; // 0148: a button in a menu, the records or a top 5 never reaches the room, but it is someone busy with their Miyoo: tell the room, at most every
@@ -763,7 +774,7 @@ static void in_room(int held, int press, int time) { // time: see dpad_time()
     if (!hosting && on) find_host();
     if (net.status == NET_ON && joined && net.base.phase == RESULT && net.base.m.here[net.seat] && scores_add(&net.base, net.seat) >= 0) beep = SFX_RECORD; // base: certain, not a guess. The fanfare: a new top 5 run on this Miyoo
     if (net.status == NET_ON && joined && net.base.phase == PODIUM) scores_party(&net.base, net.seat); // Party Mode's winner (0140)
-    const char *why = net.status == NET_CLOSED ? "The room was closed." : net.status == NET_OUT ? "You were taken\nout of the room." : net.status == NET_LOST ? "Couldn't join that room.\nIs it still open?" :
+    const char *why = net.status == NET_CLOSED ? ticket_ended() ? "This room is too old.\nOpen a new one." : "The room was closed." : net.status == NET_OUT ? "You were taken\nout of the room." : net.status == NET_LOST ? "Couldn't join that room.\nIs it still open?" :
         net.status == NET_FULL ? "That room is full." : net.status == NET_OLD ? "The other Miyoo has a different\nChristmas Park. Both need the\nnewest version." : NULL;
     if (why) { fail(why); if (joined) back = MENU; }
 }
@@ -985,7 +996,9 @@ static void draw_screen(void) {
         if (net.lost) {
             shade(0, 0, GW, GH, RGB(16, 24, 72), 16);
             box(16, 56, 208, 56);
-            text(120, 76, dots("Waiting for the room"), RED); text(120, 92, "This Miyoo keeps trying", DARK);
+            if (too_old == 1) { text(120, 76, "This room is too old.", RED); text(120, 92, "Leave and open a new one.", DARK); } // 0150: a Park server room lasts 6 hours
+            else if (too_old == 2) { text(120, 76, "The Park server is off.", RED); text(120, 92, "This Miyoo keeps trying", DARK); } // turned off with its button: back by itself if it comes on again
+            else { text(120, 76, dots("Waiting for the room"), RED); text(120, 92, "This Miyoo keeps trying", DARK); }
             ui_hint("START: Menu");
         }
         if (leaving == 5) draw_settings(who_ok(), net.seat >= 0 ? pick_order[net.live.seat[net.seat].cursor] : me_chr);

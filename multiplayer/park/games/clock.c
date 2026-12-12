@@ -28,6 +28,7 @@ typedef struct {
     int32_t place[MAXP], points[MAXP]; // this round: how many people were closer, and what they got
     int32_t total[MAXP], won[MAXP];    // all rounds: frames off, and points
     int32_t close_off, close_p;        // the closest anyone stopped (frames before 0) and who (seat + 1, 0: nobody yet), for the results page (0140)
+    int32_t in;                        // who was in the game at the start (bits): only they get MISSED for a round after they left, never an empty seat
 } Clock;
 
 static int visible(const Clock *g) { return 240 - 30 * g->round; } // how long the numbers show: 4 s, 3.5 s, then 3 s
@@ -41,7 +42,7 @@ static int answering(const Clock *g, const Match *m, int p) { return g->phase ==
 static void start(void *state, Match *m) {
     Clock *g = state;
     g->phase = READY;
-    (void)m;
+    for (int p = 0; p < MAXP; p++) g->in |= m->here[p] << p;
 }
 
 static void score(Clock *g, Match *m) { // points first; equal points: less time off is better. Teams: the team's points added up
@@ -54,7 +55,7 @@ static void score(Clock *g, Match *m) { // points first; equal points: less time
 static void give_points(Clock *g, Match *m) {
     int n = count_here(m);
     for (int p = 0; p < MAXP; p++) {
-        if (!m->here[p]) continue;
+        if (!m->here[p]) { g->total[p] += (g->in >> p & 1) * MISSED; continue; } // left: like a clock that went over (0150: who left stays on the results, and mustn't win the time off by leaving)
         for (int q = 0; q < MAXP; q++) g->place[p] += m->here[q] && g->stopped[q] && g->stopped[q] > g->stopped[p]; // only stopped clocks are ranked
         g->points[p] = !g->stopped[p] ? 0 : g->place[p] == 0 ? 3 : g->place[p] == 1 && n >= 3 ? 2 : g->place[p] == 2 && n >= 4 ? 1 : 0;
         g->won[p] += g->points[p];

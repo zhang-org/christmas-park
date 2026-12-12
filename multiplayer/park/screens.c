@@ -392,6 +392,29 @@ static void pause_shots(void) { // 0150: only the boss pauses for everyone. Anyo
     r->news = 14; r->news_who = LILLIAN; r->news_by = ALYSSA; see(2); // "Lillian left, Alyssa is the boss": the widest names
     r->news = 15; r->news_who = LILLIAN; r->news_by = ALYSSA; see(2); r->news = 0; // "Lillian on a break, Alyssa is boss"
     net.seat = 2; hosting = 0; menu(1, 0); // someone else's START in a game: "The game goes on", "Back to the game"
+    int was_mode = mode; mode = SRV; play(30, 0, 0); net.lost = 1; see(1); too_old = 1; see(1); too_old = 2; see(1); too_old = 0; net.lost = 0; mode = was_mode; // a Park server room, lost: "Waiting for the room", then the service says the room is gone (0150), or that the server is off
+}
+// Adam's answers to the second audit (0150): "NAME has the menu open" in Ping Pong, the results with someone who left, the podium's "CPU helped"
+static void menus_rows(int frames, int mask, int a_at, int a_seat) { for (int f = 0; f < frames; f++) { Row row = { .present = (1 << crowd) - 1 }; for (int p = 0; p < crowd; p++) row.in[p] = mask >> p & 1 ? BTN_MENU : f == a_at && p == a_seat ? BTN_A : 0; room_step(r, &row); } }
+static void audit2_shots(void) {
+    int pong = named("Ping Pong"), clock_ = named("Stop the Clock"), hockey = named("Ice Hockey");
+    printf("second audit: from screen %d: Ping Pong's menu hints, results with someone who left, CPU helped\n", count + 1);
+    to_play(2, pong, 30); menus_rows(200, 3, -1, 0); see(0); see(1); // both menus open: whoever doesn't serve reads "NAME has the menu open"
+    menus_rows(1010, 3, -1, 0); see(0); see(1); // 20 s: "A CPU serves for NAME"
+    to_play(6, pong, 30); menus_rows(60, 1 << 3, 40, 0); see(1); // the pick screen: 0 picked 1, 3 has the menu open: 1 (not the boss) reads it
+    to_play(3, clock_, 30); crowd = 2; while (r->phase != RESULT) play(1, 0, 0); play(120, 0, 0); see(0); // Stop the Clock: seat 2 left during the game, still on the results
+    to_play(10, clock_, 30); crowd = 7; while (r->phase != RESULT) play(1, 0, 0); play(200, 0, 0); see(0); // 10, three left: two columns
+    to_play(6, hockey, 30); crowd = 5; while (r->phase != RESULT) play(1, 0, 0); crowd = 4; play(150, 0, 0); see(0); // teams: one left in the game, one on the results
+    open_room(6, PARTY); play(1, BTN_A, 0); // Party Mode's results with everyone's total: one left
+    while (r->phase != RESULT) { if (r->phase == HOWTO) ready(); if (r->phase == PLAY && crowd == 6 && r->m.tick > 300) crowd = 5; play(1, 0, 0); }
+    play(150, 0, 0); see(0);
+    open_room(4, PARTY); play(1, BTN_A, 0); // the podium: a CPU played for Charly (seat 1) on a break, and he won; seat 3 leaves the podium
+    while (r->phase != PODIUM) { if (r->phase == HOWTO) ready(); play(1, r->phase == RESULT && r->timer > 100 && r->timer % 2 ? BTN_A : 0, 0); }
+    for (int p = 0; p < 4; p++) r->seat[p].points = 20 - p * 3; r->seat[1].points = 25; r->seat[1].aided = 1; r->run += 5;
+    scores_party(r, 0); play(240, 0, 0); see(0); r->timer = 470; see(0); crowd = 3; play(2, 0, 0); r->timer = 650; see(0);
+    open_room(4, PARTY); r->party_teams = 1; one(0, BTN_A); r->phase = PODIUM; r->timer = 0; r->tally[0] = 3; r->tally[1] = 2; r->run += 299; // a Team Party: CPU helped two on the winning team
+    for (int p = 0; p < 4; p++) { r->seat[p].played = 1; r->seat[p].aided = !r->seat[p].side; }
+    scores_party(r, 0); r->timer = 470; see(0); r->timer = 650; see(0);
 }
 static void server_shots(void) {
     printf("server: from screen %d\n", count + 1);
@@ -475,6 +498,6 @@ int main(int argc, char **argv) {
     for (int p = 0; p < 10; p++) r->seat[p].points = 3 + (p * 7) % 11;
     r->phase = PODIUM; r->timer = 400; see(8); see(0);
 done:
-    pingpong_shots(); park_shots(); away_shots(); extras_shots(); review_shots(); again_shots(); team_shots(); waiting(); wishes_shots(); looks_shots(); records_shots(); team_party_shots(); server_shots(); pause_shots(); // pingpong_shots and looks_shots before records_shots: it dresses games (dressed[] holds 8)
+    pingpong_shots(); audit2_shots(); park_shots(); away_shots(); extras_shots(); review_shots(); again_shots(); team_shots(); waiting(); wishes_shots(); looks_shots(); records_shots(); team_party_shots(); server_shots(); pause_shots(); // pingpong_shots, audit2_shots and looks_shots before records_shots: it dresses games (dressed[] holds 8)
     printf("%d screens\n", count);
 }

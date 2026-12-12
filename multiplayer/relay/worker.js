@@ -7,8 +7,14 @@
 //   POST /server/status                -> "on" and the rooms open there, or "off"
 //   POST /server/host                  -> code, ticket, the server's address "ip:port" (a line each); "off" (503) when it's off
 //   POST /server/join  code            -> ticket, the server's address; "off" (503), "no such room" (404)
+//   POST /server/renew code ticket     the opener asks again (version 26, decision 0150): it proves it opened the room with its own opener ticket
+//                                      (role h, this code and this room's RID; may be expired) -> a fresh opener ticket, the server's address. "off" (503),
+//                                      "no such room" (404: the room is gone, it was older than its 6 hours), "no" (403: not this room's opener ticket).
+//                                      With it the opener can start its room again on a restarted server (server.c: only an opener ticket opens a room)
 //   POST /server/alive rooms people    the server says it's on, every minute (its run.sh). On for 150 s after the last one
 //   POST /server/off                   the GitHub button turned it off: say "off" at once, not 150 s later
+// A Park server room's code lasts SERVER_HOURS (6, the server's ROOM_HOURS), and every ticket for it runs out when the room does (EXP is the room's end,
+// not 6 hours from when it was asked for), so a room that comes back on a restarted server never lives longer than 6 hours in all.
 // A ticket is "CODE.EXP.ROLE.RID.SIG": ROLE h (opened it) or j, RID the room's own number, SIG the first 16 bytes of
 // HMAC-SHA256(FAMILY_KEY, "park-server-1:CODE.EXP.ROLE.RID") in hex. The server checks it with the same key (server/ticket.c).
 // The server's address comes from the secret PARK_SERVER ("name-or-ip:port"), never from this public code; a name is looked up here.
@@ -18,7 +24,7 @@
 // next minute message). They can't get into rooms without the key either way. A server-only key would fix it, at the cost
 // of one more secret to set up.
 import { DurableObject } from "cloudflare:workers";
-const HOURS = 4, ROOMS_A_DAY = 100;
+const HOURS = 4, SERVER_HOURS = 6, ROOMS_A_DAY = 100; // HOURS: a Direct room's code and its TURN password
 const text = (t, status = 200) => new Response(t + "\n", { status });
 const ipv4 = (t) => /^(\d{1,3})(\.\d{1,3}){3}$/.test(t ?? "") && t.split(".").every((n) => n < 256);
 
@@ -30,10 +36,17 @@ async function same(a, b) {
 
 const ALIVE_SECONDS = 150;
 const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
-async function ticket(key, code, role, rid, now = Date.now()) {
-  const body = `${code}.${Math.floor(now / 1000) + HOURS * 3600}.${role}.${rid}`;
+const sign = async (key, body) => {
   const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return `${body}.${hex(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode("park-server-1:" + body))).slice(0, 32)}`;
+  return hex(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode("park-server-1:" + body))).slice(0, 32);
+};
+async function ticket(key, code, role, rid, ends) { // ends: the room's end, in ms
+  const body = `${code}.${Math.floor(ends / 1000)}.${role}.${rid}`;
+  return `${body}.${await sign(key, body)}`;
+}
+async function openerTicket(key, code, rid, t) { // "t" is this room's opener ticket, signed with the family key (expired is fine: the room's own end decides)
+  const m = /^([0-9]{4})\.([0-9]{1,12})\.h\.([0-9a-f]{8})\.([0-9a-f]{32})$/.exec(t ?? "");
+  return !!m && m[1] === code && m[3] === rid && (await same(m[4], await sign(key, `${m[1]}.${m[2]}.h.${m[3]}`)));
 }
 const KEEP_ADDRESS_SECONDS = 600;
 // "1.2.3.4:55446"; a name (the Fly.io app's) is looked up, so a new IP address needs no new secret. If the lookup fails,
@@ -53,10 +66,11 @@ async function serverAddress(env, status) {
 }
 
 export class Room extends DurableObject {
-  async create(secret, more = {}) {
+  async create(secret, more = {}, hours = HOURS) {
     if (await this.ctx.storage.get("secret")) return false; // taken
-    await this.ctx.storage.put({ secret, people: [], ...more });
-    await this.ctx.storage.setAlarm(Date.now() + HOURS * 3600e3);
+    const ends = Date.now() + hours * 3600e3;
+    await this.ctx.storage.put({ secret, people: [], ends, ...more });
+    await this.ctx.storage.setAlarm(ends);
     return true;
   }
   async alarm() { await this.ctx.storage.deleteAll(); }
@@ -74,6 +88,9 @@ export class Room extends DurableObject {
   }
   async who(secret) { return secret && secret === (await this.ctx.storage.get("secret")) ? await this.ctx.storage.get("people") : null; }
   async serverRoom() { return (await this.ctx.storage.get("server")) ?? null; } // the room's number (RID) if it is a Park server room
+  async serverEnds() { // when it goes (ms). A room made before "ends" was kept: when its alarm deletes it (so a ticket never outlives it), else as tickets were then
+    return (await this.ctx.storage.get("ends")) ?? (await this.ctx.storage.getAlarm()) ?? Date.now() + HOURS * 3600e3;
+  }
   async alive(until, rooms) { await this.ctx.storage.put({ until, rooms }); } // only in the object named "park-server"
   async remember(name, address, at) { await this.ctx.storage.put("address", { name, address, at }); } // also only "park-server"
   async remembered() { return (await this.ctx.storage.get("address")) ?? null; }
@@ -144,14 +161,17 @@ async function server(path, body, env, room) {
     const secret = crypto.randomUUID(), rid = hex(crypto.getRandomValues(new Uint8Array(4)));
     for (let i = 0; i < 10; i++) {
       const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, "0");
-      if (await room(code).create(secret, { server: rid })) return text([code, await ticket(env.FAMILY_KEY, code, "h", rid), address].join("\n"));
+      if (await room(code).create(secret, { server: rid }, SERVER_HOURS)) return text([code, await ticket(env.FAMILY_KEY, code, "h", rid, await room(code).serverEnds()), address].join("\n"));
     }
     return text("no room", 503);
   }
-  if (path === "/server/join") {
+  if (path === "/server/join" || path === "/server/renew") {
     const code = body.get("code") ?? "";
     const rid = /^[0-9]{4}$/.test(code) ? await room(code).serverRoom() : null;
-    return rid ? text([await ticket(env.FAMILY_KEY, code, "j", rid), address].join("\n")) : text("no such room", 404);
+    if (!rid) return text("no such room", 404); // never was one, or it is older than its 6 hours: "This room is too old" on a Miyoo in it
+    const opener = path === "/server/renew";
+    if (opener && !(await openerTicket(env.FAMILY_KEY, code, rid, body.get("ticket")))) return text("no", 403);
+    return text([await ticket(env.FAMILY_KEY, code, opener ? "h" : "j", rid, await room(code).serverEnds()), address].join("\n"));
   }
   return text("no", 404);
 }

@@ -261,9 +261,13 @@ static void joiner_receive(Net *n, const void *data, int size) {
     if (n->status == NET_JOINING && d->type == LATER) { n->later = 1; return; } // the room is there: keep knocking, without "Couldn't join"
     if (d->type == STATE && size == sizeof(State)) {
         const State *s = data;
-        if (n->status == NET_ON && n->final >= s->frame && !n->stalled && !n->lost && n->resyncs >= 0) return; // an old copy
-        if (n->status == NET_ON && n->seat == s->seat && s->since != (uint16_t)n->since) return; // 0150: sent before the host heard we took the last one: it may have taken our frames after that one since, and we'd send them twice. If we need one, one comes
-        if (n->status == NET_ON && n->seat == s->seat && taps(&s->room, s->seat)) { // 0150: our taps the host hadn't taken go again, in order, after the copy
+        // 0150: a Park server that restarted (a Fly.io move or crash) starts the room again from its opener's ticket, at frame 0: its first copy for us has since 0, and
+        // its frames are far behind the ones we knew. No copy from the same room is ever that old (2 s), so this is a new room: take it like the first copy on joining
+        int restarted = n->status == NET_ON && n->base.server && s->since == 0 && s->host_frame + DROP < n->host_frame;
+        if (restarted) { n->asks = n->ask_for = n->ask_gap = n->ask_last = n->keys_qn = n->later = 0; memset(n->own, 0, sizeof n->own); } // requests and taps were for the room that is gone
+        else if (n->status == NET_ON && n->final >= s->frame && !n->stalled && !n->lost && n->resyncs >= 0) return; // an old copy
+        else if (n->status == NET_ON && n->seat == s->seat && s->since != (uint16_t)n->since) return; // 0150: sent before the host heard we took the last one: it may have taken our frames after that one since, and we'd send them twice. If we need one, one comes
+        if (!restarted && n->status == NET_ON && n->seat == s->seat && taps(&s->room, s->seat)) { // 0150: our taps the host hadn't taken go again, in order, after the copy
             int from = n->since, was = n->keys_base; // keys_base: what the host has when it took none of these frames
             if (s->taken >= n->since && s->taken <= n->filled) { from = s->taken + 1; was = n->keys_base = n->own[s->taken & (HISTORY - 1)]; }
             int again[TAPS], k = 0;
@@ -352,7 +356,7 @@ static void measure(Net *n, int f) { // how old are people's newest buttons, 85%
         if (q->slow > worst) worst = q->slow;
     }
     if (!n->server && n->clock % 30 == 0) { // 0150: the Miyoo running the room has bars too: from how old the rows its guests have are, there and back.
-        int best = -1, any = 0;               // The best guest's: when the room's own Wi-Fi is bad, everyone's is slow; when only one guest's is, the others' are quick
+        int best = -1, any = 0, heard = 0;    // The best guest's: when the room's own Wi-Fi is bad, everyone's is slow; when only one guest's is, the others' are quick
         for (int p = first(n); p < MAXP; p++) {
             struct Peer *q = &n->peer[p];
             int all = 0, sum = 0, v = 0;
@@ -361,9 +365,10 @@ static void measure(Net *n, int f) { // how old are people's newest buttons, 85%
             for (int i = 0; i < 32; i++) all += q->trip[i];
             for (; v < 31 && (sum += q->trip[v]) * 100 < all * 85; v++) {}
             for (int i = 0; i < 32; i++) q->trip[i] = q->trip[i] * 3 / 4;
-            if (all && n->clock - q->heard <= 30 && !q->want_state && (best < 0 || v < best)) best = v;
+            if (all && n->clock - q->heard <= 30 && !q->want_state) { heard++; if (best < 0 || v < best) best = v; }
         }
-        if (best >= 0 || !any) n->bars = (n->bars & ~3u) | (uint32_t)(best < 0 || best < 6 ? 3 : best < 11 ? 2 : 1); // in 2-frame steps: the way there and back is twice one guest's age
+        if (heard == 1) best = -1; // 0150 (second audit): two Miyoos only: one slow guest can't tell whose Wi-Fi it is, so the room's own Miyoo keeps full bars (only the guest's drop)
+        if (best >= 0 || !any || heard == 1) n->bars = (n->bars & ~3u) | (uint32_t)(best < 0 || best < 6 ? 3 : best < 11 ? 2 : 1); // in 2-frame steps: the way there and back is twice one guest's age
     }
     if (n->clock % 30) return;
     int want = clampi(worst - (in_game(&n->live) ? 1 : 3), 0, DELAY_MAX); // correcting 3 frames is hardly visible in a menu, but in a ball game the ball and the others jump

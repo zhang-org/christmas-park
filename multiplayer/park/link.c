@@ -336,7 +336,7 @@ void link_receive(void (*got)(int, const void *, int), bool hosting, bool (*busy
             Welcome w;
             if (park.on && size == sizeof w && peer_count && from.sin_addr.s_addr == peers[0].sin_addr.s_addr && from.sin_port == peers[0].sin_port) {
                 memcpy(&w, d, sizeof w);
-                if (park.status != WEL_OK || w.status == WEL_OK) park.status = w.status; // in a room, a later "bad ticket" (one older than 4 hours) changes nothing: core.c gets a new one
+                if (park.status != WEL_OK || w.status == WEL_OK) park.status = w.status; // in a room, a later "bad ticket" or "no room" (the server restarted, and the opener isn't back yet) changes nothing: core.c gets a new ticket, or says the room is too old
                 park.version = w.version; park.rooms = w.rooms;
             }
             continue;
