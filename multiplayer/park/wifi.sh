@@ -8,12 +8,15 @@
 #   wifi.sh restore       puts the normal Wi-Fi back the way Onion had it (off on gift cards). park.sh does this at the end
 #   wifi.sh remember      remembers the Wi-Fi it is on and writes every remembered one into Onion's file (0151). park.sh, at the start
 #   wifi.sh nets          the Wi-Fi screen (0151): keeps /tmp/park/nets up to date, see nets_scan in nets.sh
-#   wifi.sh connect       joins the network in /tmp/park/wifi.want (Wi-Fi screen), or goes back to the one it was on
+#   wifi.sh connect       joins the network in /tmp/park/wifi.want (Wi-Fi screen), or goes back to the one it was on. Once it
+#                         worked, Onion's own Wi-Fi setting goes on for good (Adam, 0151: nets_wifi_on)
 #   wifi.sh forget HEX    forgets a remembered network (never one in use: see in_use)
 #   wifi.sh selftest      whether this Miyoo's awk reads every byte right (nets_selftest), for a playtest over SSH. Changes nothing
 # The remembered networks: nets.sh. /tmp/park/status gets "ok" or "fail". Onion's own hotspot files are never touched. Onion's main menu must be closed:
 # it restarts the normal Wi-Fi by itself.
-run=/tmp/park; sys=/mnt/SDCARD/.tmp_update; app=/mnt/SDCARD/miyoo/app
+# PARK_TEST_ROOT: only nets-test.sh sets it (a made-up Miyoo in a folder on the Mac). On a Miyoo it is empty and every path is the real one
+root=${PARK_TEST_ROOT:-}
+run=$root/tmp/park; sys=$root/mnt/SDCARD/.tmp_update; app=$root/mnt/SDCARD/miyoo/app; cust=$root/customer/app
 export LD_LIBRARY_PATH=/lib:/config/lib:/mnt/SDCARD/miyoo/lib:$sys/lib:$sys/lib/parasyte
 unset LD_PRELOAD # it would upset the Wi-Fi programs
 iw=$sys/bin/iw; key=christmaspark # not a secret: it only keeps other devices from joining by accident
@@ -44,8 +47,8 @@ quiet() { # stop everything that uses the Wi-Fi. Never kill -9 hostapd: the next
 }
 power() { # the Wi-Fi chip is off on gift cards
     ifconfig wlan0 >/dev/null 2>&1 && return 0
-    grep -q 8188fu /proc/modules || insmod /mnt/SDCARD/8188fu.ko
-    /customer/app/axp_test wifion
+    grep -q 8188fu /proc/modules || insmod $root/mnt/SDCARD/8188fu.ko
+    $cust/axp_test wifion
     i=0; while [ $i -lt 10 ]; do ifconfig wlan0 >/dev/null 2>&1 && { sleep 1; return 0; }; sleep 1; i=$((i + 1)); done
     return 1
 }
@@ -55,11 +58,11 @@ linked() { pgrep hostapd >/dev/null || ifconfig wlan0 2>/dev/null | grep -q 'ine
 online() { ifconfig wlan0 2>/dev/null | grep 'inet addr:' | grep -qv 'addr:10\.77\.' && $iw dev wlan0 link 2>/dev/null | grep -q Connected && { ! pgrep wpa_supplicant >/dev/null || [ "$(state)" = COMPLETED ]; }; } # on the normal Wi-Fi (the address stays while it's only disconnected)
 cli="$app/wpa_cli -i wlan0" # talks to the normal Wi-Fi's wpa_supplicant
 state() { $cli status 2>/dev/null | sed -n 's/^wpa_state=//p'; } # the normal Wi-Fi's wpa_supplicant: COMPLETED, DISCONNECTED, SCANNING, ASSOCIATING...
-wanted() { [ "$(/customer/app/jsonval wifi 2>/dev/null)" = 1 ] && grep -q 'ssid=' /appconfigs/wpa_supplicant.conf; } # Wi-Fi is on in Onion and set up
+wanted() { [ "$($cust/jsonval wifi 2>/dev/null)" = 1 ] && grep -q 'ssid=' "$CONF"; } # Wi-Fi is on in Onion and set up
 home() { # connects to the normal Wi-Fi, if one is set up
-    grep -q 'ssid=' /appconfigs/wpa_supplicant.conf || return 1
+    grep -q 'ssid=' "$CONF" || return 1
     ifconfig wlan0 up
-    pgrep wpa_supplicant >/dev/null || $app/wpa_supplicant -B -D nl80211 -iwlan0 -c /appconfigs/wpa_supplicant.conf
+    pgrep wpa_supplicant >/dev/null || $app/wpa_supplicant -B -D nl80211 -iwlan0 -c "$CONF"
     pgrep udhcpc >/dev/null || udhcpc -i wlan0 -s /etc/init.d/udhcpc.script >/dev/null 2>&1 </dev/null &
 }
 
@@ -80,9 +83,16 @@ remember_now() { # learns the network it is on, then puts every remembered one i
 }
 dhcp() { killall udhcpc 2>/dev/null; udhcpc -i wlan0 -s /etc/init.d/udhcpc.script >/dev/null 2>&1 </dev/null & } # a fresh address (its start clears the old one)
 addressed() { ifconfig wlan0 2>/dev/null | grep 'inet addr:' | grep -qv 'addr:10\.77\.'; }
+# Adam, 0151: a join in our Wi-Fi screen worked: Onion's Wi-Fi setting goes on for good, in system.json and in this Miyoo's own
+# copy of it (see nets_wifi_on). wifi.keep: restore puts it on again, in case something of Onion's wrote the old setting back meanwhile
+onion_on() {
+    touch $run/wifi.keep
+    uuid=$($sys/bin/read_uuid 2>/dev/null); case $uuid in ''|*[!0-9A-Za-z_-]*) uuid= ;; esac
+    nets_wifi_on $root/mnt/SDCARD/system.json ${uuid:+"$sys/config/system/$uuid.json"}
+}
 
 [ "$1" = remember ] && { remember_now; echo "$(date +%T) remembered"; exit 0; }
-touch /tmp/dont_restart_wifi # Onion's network check leaves the Wi-Fi alone
+touch $root/tmp/dont_restart_wifi # Onion's network check leaves the Wi-Fi alone
 case $1 in
 host)
     power || { say fail "no Wi-Fi chip"; exit 1; }
@@ -222,9 +232,10 @@ connect) # the Wi-Fi screen joins a network (0151). $run/wifi.want: line 1 the n
     mv -f $run/wifi.want $try 2>/dev/null || { say fail; exit 1; }
     ssid=$(sed -n 1p $try); secret=$(sed -n 2p $try)
     case $ssid in ''|*[!0-9a-f]*) rm -f $try; mine && echo none > $run/wifi.why; say fail "no name"; exit 1 ;; esac
-    if [ "$secret" = = ]; then secret=$(nets_secret $ssid); printf '%s\n%s\n' $ssid "$secret" > $try; fi
+    hidden=$(sed -n 3p $try) # "h": typed in with "Other..." (a hidden network)
+    if [ "$secret" = = ]; then secret=$(nets_secret $ssid); printf '%s\n%s\n%s\n' $ssid "$secret" "$hidden" > $try; fi
     # exactly what wpa_supplicant takes, nothing else (a hand-edited wifi.want could hold anything): the name 1-32 bytes in hex,
-    # "-", "p" + a password of 8-63 printable letters in hex, or "k" + 64 hex digits
+    # "-", "p" + a password of 8-63 printable letters in hex, or "k" + 64 hex digits, then "h" or nothing
     nets_want_ok $try; case $? in
     0) ;;
     1) rm -f $try; mine && echo none > $run/wifi.why; say fail "bad name"; exit 1 ;;
@@ -246,7 +257,7 @@ connect) # the Wi-Fi screen joins a network (0151). $run/wifi.want: line 1 the n
     *) ok=$ok$($cli set_network $id psk "\"$(nets_unhex ${secret#p})\"") ;; # one argument: wpa_cli hands it on as it is. The only
        # moment a password is on a command line (wpa_cli takes it no other way): root on this Miyoo could see it with ps meanwhile
     esac
-    $cli set_network $id scan_ssid 1 >/dev/null # hidden networks too
+    $cli set_network $id scan_ssid 1 >/dev/null # hidden networks too (one typed in with "Other..." is only found this way)
     result=
     if [ "$ok" != OKOK ]; then result=password # wpa_supplicant refuses a password shorter than 8 or longer than 63
     else
@@ -276,6 +287,7 @@ connect) # the Wi-Fi screen joins a network (0151). $run/wifi.want: line 1 the n
         $cli enable_network all >/dev/null # select_network turned the others off: back on, so it can move to them later
         nets_add $try; rm -f $try
         nets_merge
+        onion_on # only here: never when the screen or the game opens, never after a failed join
         awake
         $iw dev wlan0 link 2>/dev/null | sed -n 's/^[[:space:]]*SSID: //p' > $run/ssid.new; mine && mv $run/ssid.new $run/ssid
         say ok
@@ -300,15 +312,16 @@ forget) # 0151. Never one in use (in_use), nor the one it is on: the Miyoo must 
 restore)
     remember_now # 0151: Onion's file gets every remembered network, so the Miyoo joins whichever is in range outside the game too
     rm -f $run/wifi.want $run/wifi.try
+    [ -f $run/wifi.keep ] && onion_on # joined in our screen this time: Onion's Wi-Fi setting stays on (it changes nothing if it is on already)
     quiet
-    rm -f /tmp/dont_restart_wifi
-    if [ "$(/customer/app/jsonval wifi)" = 1 ]; then
+    rm -f $root/tmp/dont_restart_wifi
+    if [ "$($cust/jsonval wifi)" = 1 ]; then
         ifconfig wlan0 0.0.0.0 down; sleep 1; ifconfig wlan0 up
-        $app/wpa_supplicant -B -D nl80211 -iwlan0 -c /appconfigs/wpa_supplicant.conf
+        $app/wpa_supplicant -B -D nl80211 -iwlan0 -c "$CONF"
         udhcpc -i wlan0 -s /etc/init.d/udhcpc.script >/dev/null 2>&1 </dev/null &
         $iw dev wlan0 set power_save on
     else
-        /customer/app/axp_test wifioff
+        $cust/axp_test wifioff
     fi
     echo "$(date +%T) restored" ;;
 esac

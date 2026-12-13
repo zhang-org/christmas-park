@@ -131,17 +131,19 @@ nets_keep() { # the newest NETS_MAX, most recent first, then saved. Sorted in aw
               for (i = 1; i <= n && i <= max; i++) print L[i] }' "$1" > "$1.s" 2>/dev/null && [ -s "$1.s" ] && rm -f "$1" && nets_save "$1.s" && return 0
     rm -f "$1" "$1.s"
 }
-# nets_add FILE [NOW]: a join from the Wi-Fi screen worked. FILE: line 1 the name in hex, line 2 the secret as above
+# nets_add FILE [NOW]: a join from the Wi-Fi screen worked. FILE: line 1 the name in hex, line 2 the secret as above, line 3 "h"
+# when it was typed in with "Other..." (a hidden network: scan_ssid=1), or nothing. A remembered one keeps its "h"
 nets_add() {
     nets_lock
     awk -v WANT="$1" -v now="${2:-$(date +%s)}" "$NETS_AWK"'
         BEGIN { init() }
-        FILENAME == WANT { if (FNR == 1) want = $0; if (FNR == 2) secret = $0; next }
+        FILENAME == WANT { if (FNR == 1) want = $0; if (FNR == 2) secret = $0; if (FNR == 3 && $0 == "h") hidden = 1; next }
         { list_line() }
         END {
             if (!ssid_ok(want) || !secret_ok(secret)) { for (i = 1; i <= lists; i++) { s = ORDER[i]; print L_LAST[s], s, L_SECRET[s], L_FLAGS[s] } exit 0 }
             want = tolower(want)
             if (!(want in L_LAST)) { ORDER[++lists] = want; L_FLAGS[want] = "-" }
+            if (hidden) L_FLAGS[want] = "h"
             L_LAST[want] = now; L_SECRET[want] = secret
             for (i = 1; i <= lists; i++) { s = ORDER[i]; print L_LAST[s], s, L_SECRET[s], L_FLAGS[s] }
         }' "$1" "$NETS/networks" > "$NETS/networks.new.$$" 2>/dev/null
@@ -242,10 +244,41 @@ nets_valid() { # ctrl_interface on top, update_config, every network opened and 
          open && (/^\tpsk=/ || /^\tkey_mgmt=/ || /^\twep_key/) { key = 1 }
          END { exit bad || open || !upd || NR == 0 }' "$1"
 }
-# nets_want_ok FILE: a join's file (line 1 the name in hex, line 2 the secret, see above) is something wpa_supplicant takes.
-# 1: the name isn't, 2: the secret isn't. Read from the file, never from a command line
+# nets_want_ok FILE: a join's file (line 1 the name in hex, line 2 the secret, line 3 "h" or nothing, see nets_add) is something
+# wpa_supplicant takes. 1: the name isn't (or there is more), 2: the secret isn't. Read from the file, never from a command line
 nets_want_ok() {
-    awk "$NETS_AWK"'BEGIN { init(); r = 1 } NR == 1 { r = ssid_ok($0) ? 2 : 1 } NR == 2 && r == 2 { r = secret_ok($0) ? 0 : 2 } END { exit r }' "$1" 2>/dev/null
+    awk "$NETS_AWK"'BEGIN { init(); r = 1 } NR == 1 { r = ssid_ok($0) ? 2 : 1 } NR == 2 && r == 2 { r = secret_ok($0) ? 0 : 2 }
+        NR == 3 && r == 0 && $0 != "h" && $0 != "" { r = 1 } NR > 3 { r = 1 } END { exit r }' "$1" 2>/dev/null
+}
+# nets_wifi_on FILE...: Adam, 0151: a join in our Wi-Fi screen worked, so Onion's own Wi-Fi setting goes on for good (wifi.sh
+# restore then leaves the chip on, and Onion shows Wi-Fi on). Onion 4.3 keeps it as "wifi": 0 or 1 in /mnt/SDCARD/system.json
+# (/appconfigs/system.json is a link to it, which /customer/app/jsonval reads), and a copy for each Miyoo in
+# .tmp_update/config/system/<id>.json that it copies over system.json at every start (runtime.sh load_settings), so both change.
+# Only the number after "wifi": changes; every other byte stays (also no newline at the end, as Onion writes it). A file without
+# exactly one "wifi", or with it on already, isn't touched. A copy of the old file goes to $NETS/onion-NAME.bak (never in a gift
+# card: card-leave-out.txt), the new one is written next to it, checked, and renamed over it (as Onion's runtime.sh does: mv)
+NETS_WIFI_AWK='BEGIN { RS = "\001" } { t = t $0 } END {
+    if (NR != 1) exit 1
+    c = t; if (gsub(/"wifi"[ \t\r\n]*:[ \t\r\n]*[0-9]+/, "", c) != 1) exit 1
+    match(t, /"wifi"[ \t\r\n]*:[ \t\r\n]*[0-9]+/); m = substr(t, RSTART, RLENGTH); v = m; sub(/^"wifi"[ \t\r\n]*:[ \t\r\n]*/, "", v)
+    if (v == "1") exit 2
+    if (set) printf "%s%s1%s", substr(t, 1, RSTART - 1), substr(m, 1, length(m) - length(v)), substr(t, RSTART + RLENGTH)
+    exit 0 }'
+nets_wifi_on() {
+    for nets_f in "$@"; do
+        [ -f "$nets_f" ] || continue
+        awk -v set=0 "$NETS_WIFI_AWK" "$nets_f" 2>/dev/null; [ $? = 0 ] || continue # 2: on already, 1: not a file we know how to change
+        nets_t="$nets_f.park-new.$$"
+        nets_r=1; awk -v set=1 "$NETS_WIFI_AWK" "$nets_f" > "$nets_t" 2>/dev/null && { awk -v set=0 "$NETS_WIFI_AWK" "$nets_t" 2>/dev/null; nets_r=$?; }
+        if [ $nets_r = 2 ] && [ -s "$nets_t" ]; then # the new one has exactly one "wifi", and it is on
+            mkdir -p "$NETS" 2>/dev/null; cp -f "$nets_f" "$NETS/onion-${nets_f##*/}.bak"
+            sync; mv -f "$nets_t" "$nets_f"; sync
+            echo "nets: Onion's Wi-Fi setting is on now in $nets_f"
+        else
+            echo "nets: not writing $nets_f, the new one looked wrong"; rm -f "$nets_t"
+        fi
+    done
+    return 0
 }
 # nets_strhex: a value wpa_cli prints (get_network ID ssid: "text" or hex) as hex
 nets_strhex() { awk "$NETS_AWK"'BEGIN { init() } NR == 1 { h = strval(trim($0)); if (h != "") print h }'; }

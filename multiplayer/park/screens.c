@@ -478,6 +478,20 @@ static void wifi_shots(void) { // 0151: Settings > Wi-Fi, the keyboard, joining,
     { // the hints of each line fit (screens.sh warns over 236)
       kb_open(&nets[3], 0); for (kb_row = 0; kb_row < 5; kb_row++) { kb_col = 0; draw(); }
       wf_mode = WF_LIST; }
+    { // "Other..." (Adam, 0151): a hidden network, its name, its password, a failure
+      printf("wifi other: from screen %d\n", count + 1);
+      wf_at = net_count; shot(); // the last line, under the others
+      kb_open_name(0); shot(); strcpy(wf_name, "Grandpa's Hidden Den"); kb_row = 2; kb_col = 3; shot(); // the name keyboard: empty, typed
+      wf_name[0] = 0; wf_flash = ticks + 100; shot(); wf_flash = 0; // OK with no name
+      strcpy(wf_name, "Grandpa's Hidden Den"); { struct Wnet h = wf_hidden(); kb_open(&h, 1); } shot(); // its password, empty: none is fine
+      strcpy(wf_pass, "short"); wf_flash = ticks + 100; shot(); wf_flash = 0;
+      strcpy(wf_pass, "snowflake42"); wf_to = wf_hidden(); strcpy(wf_prev, "URHome"); wf_mode = WF_JOINING; step_file("look"); shot();
+      wf_mode = WF_FAILED; strcpy(wf_why, "gone"); shot(); strcpy(wf_why, "password"); shot(); kb_forget();
+      static const char *const mine[] = { "-45 s c URHome", "-66 s k Grandma's House" };
+      nets_file(mine, 2); read_nets(); wf_mode = WF_LIST; wf_at = 2; wf_top = 0; shot(); // only remembered ones: "Other..." under its own header
+      net_count = 0; wf_at = 0; shot(); // nothing nearby: "Other..." alone
+      kb_open_name(0); for (kb_row = 0; kb_row < 5; kb_row++) { kb_col = 0; draw(); } // the hints fit
+      wf_mode = WF_LIST; }
     say("This Miyoo isn't on Wi-Fi.\nPick one in Settings: Wi-Fi.", CODE); shot(); // where the other screens send them now
     unlink(run_file("nets")); unlink(run_file("wifi.step")); wifi_name[0] = wf_here[0] = 0; net_count = 0;
 }

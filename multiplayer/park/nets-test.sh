@@ -295,9 +295,127 @@ echo "== 17. An awk that can't read every byte (BusyBox 1.20?) skips such names,
 check "this awk reads every byte (on a Miyoo: wifi.sh selftest)" 'nets_selftest >/dev/null'
 check "a byte awk can't map gives no hex at all" '[ "$(printf "caf\303\251\n" | awk "$NETS_AWK"'"'"'BEGIN { init(); delete ORD[sprintf("%c", 195)] } { print "[" hex($0) "]" iwhex($0) "]" }'"'"')" = "[]]" ]'
 
+echo "== 18. Other...: a hidden network typed in on the Wi-Fi screen"
+rm -rf "$NETS"; onion "URHome" "snow flake 42"; nets_learn "$(hexof URHome)" 0 100
+printf '%s\np%s\nh\n' "$(hexof "Den Hidden")" "$(hexof "secret den 9")" > "$work/want"
+check "wifi.want with h is taken" 'nets_want_ok "$work/want"'
+nets_add "$work/want" 200; nets_merge
+check "it is remembered as hidden" '[ "$(awk -v s="$(hexof "Den Hidden")" "\$2 \"\" == s \"\" { print \$3, \$4 }" "$NETS/networks")" = "p$(hexof "secret den 9") h" ]'
+check "and written with scan_ssid=1" 'awk "/ssid=\"Den Hidden\"/ { f = 1 } f && /scan_ssid=1/ { ok = 1 } /^}/ { f = 0 } END { exit !ok }" "$CONF" && nets_valid "$CONF"'
+check "the other one isn't hidden" '! awk "/ssid=\"URHome\"/ { f = 1 } f && /scan_ssid=1/ { ok = 1 } /^}/ { f = 0 } END { exit !ok }" "$CONF"'
+printf '%s\n=\n' "$(hexof "Den Hidden")" > "$work/want2"; printf '%s\np%s\n' "$(hexof "Den Hidden")" "$(hexof "secret den 9")" > "$work/want2"; nets_add "$work/want2" 300
+check "joined again from the list (no h), it stays hidden" '[ "$(awk -v s="$(hexof "Den Hidden")" "\$2 \"\" == s \"\" { print \$4 }" "$NETS/networks")" = h ]'
+printf '%s\n-\nh\n' "$(hexof "Open Den")" > "$work/want"; nets_add "$work/want" 400; nets_merge
+check "an open hidden one: key_mgmt=NONE and scan_ssid=1" '[ "$(line_of "Open Den" | cut -d" " -f2)" = "-" ] && awk "/ssid=\"Open Den\"/ { f = 1 } f && /scan_ssid=1/ { ok = 1 } /^}/ { f = 0 } END { exit !ok }" "$CONF"'
+check "wifi.want: line 3 only h or nothing, no fourth line" '[ "$(want "$(hexof Home)" "-
+h")" = 0 ] && [ "$(want "$(hexof Home)" "-
+x")" = 1 ] && [ "$(want "$(hexof Home)" "-
+h
+more")" = 1 ]'
+check "a name over 32 bytes from the keyboard is refused" '[ "$(want "$(hexof "A Name That Is Longer Than 32 Bytes")" "-
+h")" = 1 ]'
+
+echo "== 19. Onion's own Wi-Fi setting (nets_wifi_on)"
+sysj=$work/sd/system.json devj=$work/sd/config/system/ABC123.json; mkdir -p "$work/sd/config/system"
+onion_json() { # Onion 4.3's system.json as MainUI writes it: tabs, and no newline at the end
+    printf '{\n\t"vol":\t2,\n\t"keymap":\t"L2,L,R2,R,X,A,B,Y",\n\t"mute":\t0,\n\t"theme":\t"/mnt/SDCARD/Themes/3DS mini by MarsTaco/",\n\t"wifi":\t%s,\n\t"fontsize":\t24\n}' "$1"
+}
+onion_json 0 > "$sysj"; onion_json 0 > "$devj"; onion_json 1 > "$work/want-on"
+rm -f "$NETS"/onion-*.bak
+nets_wifi_on "$sysj" "$devj" "$work/sd/not-there.json" > /dev/null
+check "system.json: wifi 1 now, every other byte the same" 'cmp -s "$sysj" "$work/want-on"'
+check "this Miyoo's own copy too (Onion copies it over system.json at every start)" 'cmp -s "$devj" "$work/want-on"'
+check "backups of both, as they were" 'onion_json 0 | cmp -s - "$NETS/onion-system.json.bak" && onion_json 0 | cmp -s - "$NETS/onion-ABC123.json.bak"'
+check "no half-written files left" '[ -z "$(ls "$work/sd" "$work/sd/config/system" | grep park-new)" ] && [ ! -e "$work/sd/not-there.json" ]'
+cp "$sysj" "$work/before"; rm -f "$NETS"/onion-*.bak
+nets_wifi_on "$sysj" > /dev/null
+check "on already: not touched, no new backup" 'cmp -s "$sysj" "$work/before" && [ ! -e "$NETS/onion-system.json.bak" ]'
+printf '{\n\t"vol":\t2\n}\n' > "$work/sd/nowifi.json"; cp "$work/sd/nowifi.json" "$work/before"
+printf '{\n\t"wifi":\t0,\n\t"wifi":\t0\n}\n' > "$work/sd/twice.json"; cp "$work/sd/twice.json" "$work/before2"
+nets_wifi_on "$work/sd/nowifi.json" "$work/sd/twice.json" > /dev/null
+check "a file without \"wifi\", or with two, isn't touched" 'cmp -s "$work/sd/nowifi.json" "$work/before" && cmp -s "$work/sd/twice.json" "$work/before2"'
+printf '{"vol": 5, "wifi" : 0, "x": "wifi"}\r\n' > "$work/sd/oneline.json"; nets_wifi_on "$work/sd/oneline.json" > /dev/null
+printf '{"vol": 5, "wifi" : 1, "x": "wifi"}\r\n' > "$work/oneline-want"
+check "other spacing and Windows line ends: only the number changes" 'cmp -s "$work/sd/oneline.json" "$work/oneline-want"'
+
+echo "== 20. wifi.sh connect and restore on a made-up Miyoo: Onion's setting changes only after a join that worked"
+mk() { mkdir -p "$(dirname "$1")"; cat > "$1"; chmod +x "$1"; }
+fake_miyoo() { # $1: ok or fail. A Miyoo on its hotspot (block 0), with Wi-Fi off in Onion
+    R=$work/miyoo; rm -rf "$R"; F=$R/fake; mkdir -p "$F" "$R/bin" "$R/tmp/park" "$R/mnt/SDCARD/.tmp_update/config/system"
+    echo "$1" > "$F/mode"; echo COMPLETED > "$F/state"; echo 0 > "$F/id"; : > "$F/axp"
+    onion_json 0 > "$R/mnt/SDCARD/system.json"; onion_json 0 > "$R/mnt/SDCARD/.tmp_update/config/system/ABC123.json"
+    mk "$R/mnt/SDCARD/miyoo/app/wpa_cli" <<'W'
+#!/bin/sh
+shift 2; d=$FAKE
+case $1 in
+status) echo "wpa_state=$(cat $d/state)"; echo "id=$(cat $d/id)"; [ "$(cat $d/id)" = 0 ] && echo id_str=park ;;
+add_network) echo 1 ;;
+select_network) if [ "$2" = 1 ] && [ "$(cat $d/mode)" = fail ]; then echo DISCONNECTED > $d/state; else echo COMPLETED > $d/state; echo "$2" > $d/id; fi; echo OK ;;
+list_networks) [ "$(cat $d/state)" = DISCONNECTED ] && printf '1\tx\tany\t[TEMP-DISABLED]\n'; echo ;;
+get_network) echo '"Hotspot"' ;;
+*) echo OK ;;
+esac
+W
+    mk "$R/mnt/SDCARD/miyoo/app/wpa_supplicant" <<'W'
+#!/bin/sh
+W
+    mk "$R/mnt/SDCARD/.tmp_update/bin/iw" <<'W'
+#!/bin/sh
+[ "$3" = link ] || exit 0
+[ "$(cat $FAKE/state)" = COMPLETED ] || { echo "Not connected."; exit 0; }
+if [ "$(cat $FAKE/id)" = 1 ]; then n="Den Hidden"; else n=Hotspot; fi
+printf 'Connected to aa:bb:cc:dd:ee:ff (on wlan0)\n\tSSID: %s\n\tsignal: -50 dBm\n' "$n"
+W
+    mk "$R/mnt/SDCARD/.tmp_update/bin/read_uuid" <<'W'
+#!/bin/sh
+echo ABC123
+W
+    mk "$R/customer/app/jsonval" <<'W'
+#!/bin/sh
+sed -n "s/.*\"$1\"[^0-9]*\([0-9][0-9]*\).*/\1/p" "$PARK_TEST_ROOT/mnt/SDCARD/system.json" | head -n 1
+W
+    mk "$R/customer/app/axp_test" <<'W'
+#!/bin/sh
+echo "$1" >> $FAKE/axp
+W
+    mk "$R/bin/ifconfig" <<'W'
+#!/bin/sh
+[ "$*" = wlan0 ] && printf 'wlan0     Link encap:Ethernet\n          inet addr:192.168.1.9  Bcast:192.168.1.255\n'
+exit 0
+W
+    mk "$R/bin/pgrep" <<'W'
+#!/bin/sh
+case "$*" in *hostapd*|*retroarch*) exit 1 ;; esac
+exit 0
+W
+    for c in killall udhcpc sleep insmod; do printf '#!/bin/sh\nexit 0\n' | mk "$R/bin/$c"; done
+    printf 'ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="Hotspot"\n\tpsk="hotspot pass"\n}\n' > "$R/wpa.conf"
+    cp "$R/mnt/SDCARD/system.json" "$work/sys-before"; cp "$R/wpa.conf" "$work/conf-before"
+    printf '%s\np%s\nh\n' "$(hexof "Den Hidden")" "$(hexof "secret den 9")" > "$R/tmp/park/wifi.want"
+}
+miyoo() { FAKE=$F PARK_TEST_ROOT=$R CONF=$R/wpa.conf NETS=$R/nets PATH="$R/bin:$PATH" sh "$here/wifi.sh" "$@" >> "$R/log" 2>&1; }
+fake_miyoo fail; miyoo connect
+check "a wrong password: it says so and goes back to the hotspot" '[ "$(cat "$R/tmp/park/status")" = fail ] && [ "$(cat "$R/tmp/park/wifi.why")" = password ] && [ "$(cat "$F/id")" = 0 ]'
+check "Onion's setting and its copy are untouched, no backup" 'cmp -s "$R/mnt/SDCARD/system.json" "$work/sys-before" && cmp -s "$R/mnt/SDCARD/.tmp_update/config/system/ABC123.json" "$work/sys-before" && [ -z "$(ls "$R/nets" 2>/dev/null | grep onion)" ]'
+check "nothing remembered, Onion's Wi-Fi file the same" '[ ! -s "$R/nets/networks" ] && cmp -s "$R/wpa.conf" "$work/conf-before" && [ ! -e "$R/tmp/park/wifi.keep" ]'
+miyoo restore
+check "and at the end the chip goes off again, as Onion had it" '[ "$(cat "$F/axp")" = wifioff ] && cmp -s "$R/mnt/SDCARD/system.json" "$work/sys-before"'
+fake_miyoo ok; miyoo remember
+check "opening the game (remember) never changes Onion's setting" 'cmp -s "$R/mnt/SDCARD/system.json" "$work/sys-before"'
+miyoo connect
+check "a join that worked: ok, and the hidden network is remembered" '[ "$(cat "$R/tmp/park/status")" = ok ] && [ "$(awk -v s="$(hexof "Den Hidden")" "\$2 \"\" == s \"\" { print \$4 }" "$R/nets/networks")" = h ]'
+check "with scan_ssid=1 in Onion's file" 'CONF=$R/wpa.conf; awk "/ssid=\"Den Hidden\"/ { f = 1 } f && /scan_ssid=1/ { ok = 1 } /^}/ { f = 0 } END { exit !ok }" "$R/wpa.conf"'
+check "Onion's Wi-Fi setting is on now, in system.json and this Miyoo's copy" 'cmp -s "$R/mnt/SDCARD/system.json" "$work/want-on" && cmp -s "$R/mnt/SDCARD/.tmp_update/config/system/ABC123.json" "$work/want-on"'
+check "backups kept, as they were" 'cmp -s "$R/nets/onion-system.json.bak" "$work/sys-before" && cmp -s "$R/nets/onion-ABC123.json.bak" "$work/sys-before"'
+onion_json 0 > "$R/mnt/SDCARD/system.json" # something of Onion's writes the old setting back while the game is open
+miyoo restore
+check "restore puts it on again and leaves the chip on" 'cmp -s "$R/mnt/SDCARD/system.json" "$work/want-on" && [ ! -s "$F/axp" ]'
+check "the password never reaches the log" '! grep -q "secret den" "$R/log" && ! grep -q "$(hexof "secret den 9")" "$R/log"'
+
 echo "== 11. Never in a gift card"
 grep -Ev '^(#|[[:space:]]*$)' "$here/../../tools/miyoo/card-leave-out.txt" | tr -d '\r' > "$work/out"
-check "make-card leaves the remembered networks out" '[ -z "$(printf "Saves/CurrentProfile/christmas_park_wifi/networks\nSaves/CurrentProfile/christmas_park_wifi\nSaves/CurrentProfile/christmas_park_wifi/.lock\nchristmas_park_wifi/networks\n" | grep -Evi -f "$work/out")" ]'
+check "make-card leaves the remembered networks out" '[ -z "$(printf "Saves/CurrentProfile/christmas_park_wifi/networks\nSaves/CurrentProfile/christmas_park_wifi\nSaves/CurrentProfile/christmas_park_wifi/.lock\nchristmas_park_wifi/networks\nSaves/CurrentProfile/christmas_park_wifi/onion-system.json.bak\n" | grep -Evi -f "$work/out")" ]'
+check "make-card still writes the gift's system.json with Wi-Fi off, and never copies a Miyoo's own" 'grep -qF "\"wifi\":[[:space:]]*\\)[0-9][0-9]*/\\10/" "$here/../../tools/miyoo/make-card.sh" && grep -qxF "^system\\.json\$" "$work/out"'
 check "the build never copies it" '! grep -q christmas_park_wifi "$here/build.sh" "$here/device/deploy.sh"'
 
 echo "$ok passed, $bad failed"

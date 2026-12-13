@@ -41,7 +41,7 @@ done_() { # puts the Wi-Fi and the buttons back
     rm -f /tmp/disable_menu_button /tmp/stay_awake
     [ -f /tmp/park/wifi.pid ] && sh $dir/wifi.sh restore >>/tmp/park/wifi.log 2>&1
 }
-mkdir -p /tmp/park; rm -f /tmp/park/next /tmp/park/wifi.pid /tmp/park/status /tmp/park/wifi.log
+mkdir -p /tmp/park; rm -f /tmp/park/next /tmp/park/wifi.pid /tmp/park/status /tmp/park/wifi.log /tmp/park/wifi.keep # wifi.keep: only a join this time keeps Onion's Wi-Fi on (0151)
 sh $dir/wifi.sh remember >>/tmp/park/wifi.log 2>&1 </dev/null & # 0151: remembers the Wi-Fi it is on, puts every remembered one into Onion's file
 trap 'done_; exit 1' INT TERM
 cat > /tmp/park/ra.cfg <<C
