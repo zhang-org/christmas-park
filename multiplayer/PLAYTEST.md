@@ -43,6 +43,17 @@ Open a room, press A at the game cabinet in front of the tree, choose CPUs and p
 - Teams: are 2 against 1 and 3 against 2 fair?
 - Hand it to someone who never played, and say nothing. Where do they get stuck?
 
+## Next version (28, not on the Miyoos yet): Snow Volleyball on a slow link
+
+Decision 0154. Only for a build made after tomorrow's playtest. Version 27 Miyoos can't join version 28 rooms, and the server must be turned on again for version 28. Best on the Server with Adam on the East Coast and Charly in California (your buttons arrive about 80 ms late there). On one Miyoo nothing changes. On Nearby and LAN (a little delay) it should feel more like one Miyoo than before: say if hitting there now feels too easy.
+1. **Passes:** play 1 v 1 and 2 v 2 against CPUs and each other. Press A as the ball reaches you, like on one Miyoo. It should hit nearly as often as it does alone. Charly: say if passes now feel too easy, or if you reach balls you think you were too late for.
+2. **Spikes:** by the net, B then A quickly. It should spike (not set) as often as on one Miyoo.
+3. **Smash:** press A at the very top of your jump. It should be a "Smash!" as often as on one Miyoo.
+4. **Running and jumping:** run along and press B. You should jump from where you were when you pressed it, not a step further.
+5. **Does anything jump?** Now and then the ball may jump back a few pixels to someone's hands when they hit it, or someone may slide a little as they jump. Say if you notice it, and whether it bothers you.
+6. **Returning spikes** is still harder than on one Miyoo: you see your own running a little late. Say how much it bothers you, and whether it feels unfair.
+7. **1 v 1 is still harder than on one Miyoo** on this long link (in the bot tests about 9 points in 100 fewer for beginners, 8 to 11 for good players). Teams of 2 or 3 should feel close to one Miyoo. Say whether 1 v 1 feels fair.
+
 ## Next version: saves are kept through updates
 
 Decision 0156. Not in v2.6.0: only for the version after it. Nothing changes in how the games play, and it still plays with v2.6.0 Miyoos (version 27).

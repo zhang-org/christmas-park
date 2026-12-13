@@ -73,12 +73,12 @@ static void feelrun(int n, int game, int seconds, int srv, Vis *v) {
 static void lagstudy(void) {
     const char *only = getenv("GAMES"), *cases = getenv("CASES") ? getenv("CASES") : "D2 D4 S2 S4 S6 H2 HS";
     int secs = getenv("SECS") ? atoi(getenv("SECS")) : 60, nseeds = getenv("SEEDS") ? atoi(getenv("SEEDS")) : 3;
-    Leg direct = { 15, 7, 5, 0, 0 }, slow = { 45, 10, 5, 0, 0 }, near = { 2, 4, 2, 0, 0 }, pong = { 12, 8, 2, 0, 0 }, hot = { 120, 60, 30, 5000, 400 }, dc = { 8, 2, 0, 0, 0 }; // one way to the relay or server: ms, + up to ms, lost per thousand, stalls
+    Leg direct = { 15, 7, 5, 0, 0 }, slow = { 45, 10, 5, 0, 0 }, near = { 2, 4, 2, 0, 0 }, pong = { 12, 8, 2, 0, 0 }, hot = { 120, 60, 30, 5000, 400 }, dc = { 8, 2, 0, 0, 0 }, adam = { 10, 4, 2, 0, 0 }, charly = { 35, 12, 2, 0, 0 }; // one way to the relay or server: ms, + up to ms, lost per thousand, stalls
     char c[8]; const char *p = cases; int len;
     while (sscanf(p, "%7s%n", c, &len) == 1) {
         p += len;
-        const char *k = c + (c[0] == 'F' || c[0] == 'L' || c[0] == 'P'); // P: pongstudy.sh's legs (Direct 12 + up to 8 ms a leg, the server 1 ms from its data centre) // F: the last person is far away (a steady but slower leg). L: everyone on one Wi-Fi (LAN or Nearby)
-        int lan = c[0] == 'L', ps = c[0] == 'P', far = c[0] == 'F', srv = k[0] == 'S' || (k[0] == 'H' && k[1] == 'S'), hs = k[0] == 'H', n = hs ? 2 : atoi(k + 1);
+        const char *k = c + (c[0] == 'F' || c[0] == 'L' || c[0] == 'P' || c[0] == 'A'); // A: Adam and Charly (0154): the first person 10 + up to 4 ms a leg (East Coast, by the server in Virginia), everyone else 35 + up to 12 ms (California) // P: pongstudy.sh's legs (Direct 12 + up to 8 ms a leg, the server 1 ms from its data centre) // F: the last person is far away (a steady but slower leg). L: everyone on one Wi-Fi (LAN or Nearby)
+        int ac = c[0] == 'A', lan = c[0] == 'L', ps = c[0] == 'P', far = c[0] == 'F', srv = k[0] == 'S' || (k[0] == 'H' && k[1] == 'S'), hs = k[0] == 'H', n = hs ? 2 : atoi(k + 1);
         if (hs ? strcmp(k, "H2") && strcmp(k, "HS") : (k[0] != 'D' && k[0] != 'S') || n < 2 || n > MAXP) { printf("%s: not a case (see lagstudy.sh)\n", c); continue; }
         for (int g = 0; g < game_count; g++) {
             if (only && !strstr(only, games[g]->name)) continue;
@@ -88,8 +88,8 @@ static void lagstudy(void) {
             static const int seeds[] = { 12345, 777, 4242, 99, 31337 };
             for (int s = 0; s < nseeds; s++) {
                 dice = seeds[s]; per_leg = 1;
-                for (int i = 0; i < DEVS; i++) leg[i] = hs && i == np - 1 + srv ? hot : far && i == np - 1 + srv ? slow : lan ? near : ps ? pong : direct;
-                if (srv) leg[0] = ps ? (Leg){ 1, 1, 0, 0, 0 } : dc;
+                for (int i = 0; i < DEVS; i++) leg[i] = hs && i == np - 1 + srv ? hot : far && i == np - 1 + srv ? slow : lan ? near : ps ? pong : ac ? (i == srv ? adam : charly) : direct;
+                if (srv) leg[0] = ps || ac ? (Leg){ 1, 1, 0, 0, 0 } : dc;
                 feelrun(np, g, secs, srv, &v);
             }
             per_leg = 0;
