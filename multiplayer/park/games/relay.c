@@ -6,9 +6,10 @@
 // Both teams run as many legs as the bigger team has people: a smaller team's people take turns (0137), so in a 1 v 9
 // the lone player runs every leg. Passing to yourself just goes on running: no A, no fumble. With one on each team (two
 // people in the game) it's three legs: you, your team's reindeer, you again. The reindeer also runs the leg of anyone who
-// left. Results: the team's time, and under it everyone's own time for their leg, their split (0134), like
-// "12.4 s", fastest first; someone who ran more legs all of them together. A leg cut short by the end is counted at the
-// pace it had so far, for the whole leg. Someone who never ran shows "-", and so does a team not over the line.
+// left. Results: the team's time, and under it every leg's time, its split (0134), like "12.4 s", in the order the legs
+// were run (0152: someone who ran more legs has a row for each, never added up, so legs can be compared). A leg cut short by
+// the end is counted at the pace it had so far, for the whole leg; a leg not run shows "-", and so does a team not over the
+// line. Their own number (the records' best) is their fastest leg.
 #include "../park.h"
 
 enum { JOG = 128, KICK = 56, CAP = 450, BOOST = 620, DEER = 300 }; // speeds in ONEs a frame: 0.5 px without A, a casual masher about 1.2, at most 1.75
@@ -28,6 +29,7 @@ typedef struct {
     int32_t time[MAXP];             // everyone's leg time in frames
     uint8_t ran[MAXP];              // how many legs they finished
     int32_t fast, fast_who;         // the fastest leg a person ran (frames, 0: none yet) and who, for the results page (0140)
+    int32_t leg_time[2][MAXP];      // 0152: frames each leg took, by team and leg, once it was run
 } Relay;
 
 static int total(const Relay *g) { return g->legs * g->len; }
@@ -52,22 +54,36 @@ static void start(void *state, Match *m) {
     for (int t = 0; t < 2; t++) g->v[t] = JOG;
 }
 
+// Frames for leg i of team t: as it was run, or the one on now at the pace it has so far, for the whole leg (cut short by the end). OWN_NONE: not run (yet).
+// now: the frame it is (in step() m->tick + 1, in draw() m->tick)
+static int leg_value(const Relay *g, int t, int i, int now) {
+    if (i < g->leg[t] || (g->finish[t] && i == g->leg[t])) return g->leg_time[t][i];
+    if (i > g->leg[t]) return OWN_NONE;
+    int run = (g->x[t] - i * g->len * ONE) / ONE, frames = now - g->since[t];
+    return run > 0 && frames > 0 ? (int)((int64_t)frames * g->len / run) : OWN_NONE;
+}
 static void score(Relay *g, Match *m) {
     for (int p = 0; p < MAXP; p++) {
         int t = m->teams ? m->team[p] & 1 : 0;
         m->score[p] = g->finish[t] ? 1000000 - g->finish[t] : g->x[t] / ONE;
         m->shown[p] = g->finish[t]; // the team's time (0: not over the line)
-        int run = g->ran[p] * g->len, frames = g->time[p];  // pixels and frames of their legs, the one they are on now too
-        if (!g->finish[t] && g->runner[t][g->leg[t]] == p) { run += (g->x[t] - g->leg[t] * g->len * ONE) / ONE; frames += m->tick + 1 - g->since[t]; }
-        // the results page shows m->own[p] as a time in frames, "12.4 s", fastest first (GameDef .own_time, 0134)
-        int legs = g->ran[p] + (run > g->ran[p] * g->len); // legs they ran, the one cut short too
-        m->own[p] = frames > 0 && run > 0 ? (int)((int64_t)frames * legs * g->len / run) : OWN_NONE; // their split: the time for their leg(s)
+        m->own[p] = OWN_NONE; // their own number (the records' best, 0134): their fastest leg, 0152 (before: all their legs added up)
+        for (int i = 0; i < g->legs; i++) if (g->runner[t][i] == p) { int v = leg_value(g, t, i, m->tick + 1); if (v != OWN_NONE && (m->own[p] == OWN_NONE || v < m->own[p])) m->own[p] = v; }
     }
+}
+// The results page (0152): every leg a person ran, in the order it was run, each with its own time. The reindeer's legs aren't listed
+static int runs(const void *state, const Match *m, int team, int *seat, int *value, int max) {
+    const Relay *g = state;
+    int n = 0, t = m->teams ? team & 1 : 0;
+    if (!m->teams && team) return 0;
+    for (int i = 0; i < g->legs && n < max; i++) if (g->runner[t][i] >= 0) { seat[n] = g->runner[t][i]; value[n++] = leg_value(g, t, i, m->tick); }
+    return n;
 }
 
 static void pass(Relay *g, Match *m, int t) { // the runner reaches the next one
     int was = g->runner[t][g->leg[t]];
     if (was >= 0) { g->time[was] += m->tick + 1 - g->since[t]; g->ran[was]++; }
+    g->leg_time[t][g->leg[t]] = m->tick + 1 - g->since[t]; // 0152: each leg on its own
     if (was >= 0 && m->here[was] && (!g->fast || m->tick + 1 - g->since[t] < g->fast)) { g->fast = m->tick + 1 - g->since[t]; g->fast_who = was; } // only counted
     g->since[t] = m->tick + 1;
     if (g->leg[t] + 1 >= g->legs) { // over the line
@@ -316,4 +332,4 @@ static int fun(const void *state, const Match *m, char *t, int size) {
 
 const GameDef game_relay = { "Reindeer Relay", "Run, then pass the cane!", { "A: Mash to run your leg", "A on the green: a fast start", "A on the yellow: you fumble" },
                              10, 0, SONG_HORSE, GAME(Relay), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .result = result, .balance = 1, .unused = BTN_B,
-                             .own = "s", .own_time = 1, .best = BEST_OWN, .fun = fun }; // the best: your split, as on the results page (a time: smaller is better)
+                             .own = "s", .own_time = 1, .best = BEST_OWN, .fun = fun, .runs = runs }; // the best: your fastest leg (a time: smaller is better). runs: every leg on the results (0152)

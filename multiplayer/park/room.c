@@ -1,4 +1,5 @@
 #include "room.h"
+_Static_assert(offsetof(Room, m) + sizeof(Match) == offsetof(Room, state), "no padding between the Match and the game's state: the whole Room is hashed and compared");
 
 #define DEF(x) extern const GameDef x;
 #include "games/list.h"
@@ -38,6 +39,14 @@ int people(const Room *r) { int n = 0; for (int p = 0; p < MAXP; p++) n += in_ro
 static void not_late(Room *r) { for (int p = 0; p < MAXP; p++) r->seat[p].late = 0; } // the start is over (or called off): everyone plays the next one
 int humans(const Room *r) { int n = 0; for (int p = 0; p < MAXP; p++) n += r->seat[p].on && !r->seat[p].cpu; return n; }
 static int choosing(const Room *r) { for (int p = 0; p < MAXP; p++) if (in_round(r, p) && !r->seat[p].locked && r->seat[p].wait < 600) return p; return -1; } // the picker waits for them, at most 10 seconds
+// 0152: Ping Pong in teams of more than 1 v 1 starts on its pick screen: no 3-2-1 before it (Adam: it looked odd). The tables' own "Get ready" and GO come after the picks
+static int picks_first(const Room *r) {
+    const Match *m = &r->m;
+    if (r->game >= game_count || !games[r->game]->duel || !m->teams) return 0;
+    int side[2] = { 0, 0 };
+    for (int p = 0; p < MAXP; p++) side[m->team[p] & 1] += m->here[p] != 0;
+    return side[0] != 1 || side[1] != 1;
+}
 int in_game(const Room *r) { return r->phase == COUNT || r->phase == PLAY || r->phase == FINISH; }
 static int can_again(const Room *r) { return r->phase == RESULT && r->party_at < 0; } // a single game's results: the boss may play it again (0134)
 static int fine(const Room *r, int p);
@@ -60,7 +69,9 @@ const char *who_are(const Room *r, int mask) {
     return t;
 }
 int hold_on(const Room *r, int me, int time, int held, int press) { // only a press after the one that made the boss ready
-    if (me != r->boss || !r->seat[me].ready || !(waits(r) & ~(1 << me)) || in_game(r) || !(held & BTN_A)) return 0;
+    if (me < 0 || me >= MAXP || me != r->boss || in_game(r) || !(held & BTN_A)) return 0;
+    if (r->phase == HOWTO) { if (!fine(r, me) || !r->m.here[me] || r->timer < 30) return 0; } // 0152: the boss holds A to start the game, ready or not, whoever else is ready
+    else if (!r->seat[me].ready || !(waits(r) & ~(1 << me))) return 0;
     return press & BTN_A ? 1 : time + (time > 0 && time < HOLD_GO);
 }
 int room_song(const Room *r) { return r->phase == LOBBY || r->phase == PODIUM || r->phase == TEAMS || r->game == PARTY ? SONG_MAP : games[r->game]->song; } // the teams screen: the park's song, the game's starts with the how-to (0148)
@@ -204,8 +215,9 @@ static void act(Room *r, int p) { // A, standing on a cell
     Walker *w = &r->walk[p];
     int x = w->cx + dir_x[w->face], y = w->cy + dir_y[w->face], b = bench_at(x, y), used = 0;
     if (x == CAB_X && y == CAB_Y) { // the first one there picks; on the same frame the lower seat. Someone else picking: core.c lets them watch
-        if (r->phase != LOBBY || r->picker) return;
-        r->picker = p + 1; r->boss = p; r->picking = r->focus = 0;
+        if (r->phase != LOBBY || r->starting) return;
+        if (r->picker) { if (r->picker != p + 1) r->watch |= 1 << p; return; } // core.c lets them watch. 0152: they pick next if the picker lets go while they still stand here
+        r->picker = p + 1; r->boss = p; r->picking = r->focus = 0; r->watch &= ~(1 << p);
         sfx(&r->m, SFX_BUTTON, p);
     } else if (b >= 0) {
         for (int q = 0; q < MAXP; q++) used |= on_map(r, q) && r->walk[q].sit == b + 1;
@@ -395,7 +407,7 @@ static void finish(Room *r) { // places, and Party Mode's points
     phase(r, RESULT);
 }
 static int decide(const Room *r) { return team_party(r) && r->party_at + 1 >= lengths[r->party] && r->tally[0] == r->tally[1] && r->decider < DECIDERS; } // on a Team Party's results: a Decider comes next (0142)
-enum { LEFT_US = 1, REMOVED, CPU_PLAYS, IS_BACK, WITHOUT, NOT_ENOUGH, UNEVEN, JOINED, TOO_MANY, NO_FIT, ON_BREAK, GOES_ON, BOSS_NOW, BOSS_LEFT, BOSS_BREAK }; // Room.news, see news_what
+enum { LEFT_US = 1, REMOVED, CPU_PLAYS, IS_BACK, WITHOUT, NOT_ENOUGH, UNEVEN, JOINED, TOO_MANY, NO_FIT, ON_BREAK, GOES_ON, BOSS_NOW, BOSS_LEFT, BOSS_BREAK, PICKS_NOW }; // Room.news, see news_what
 static void to_lobby(Room *r) { // back to the park: everyone in a ring round the cabinet, and nobody has it open (0145)
     r->again = 1; r->boss_back = 0; // the choice on the results starts at "Play again" again
     if (r->party_at >= 0) { r->game = PARTY; r->endless = 0; }
@@ -495,6 +507,7 @@ static void launch(Room *r) { // after the 3 seconds: everyone in the room plays
     } else if (team_mode(r) == 2) { random_teams(r); phase(r, TEAMS); r->pick = r->boss; } // a fair start, then everyone moves. pick: the boss's cursor there, a seat
     else open_game(r, team_mode(r));
 }
+static void hand_off(Room *r, int was);
 static void cabinet(Room *r, int me, int press) { // the picker's buttons: the old host's menu (0145)
     Match *m = &r->m;
     if (r->starting) { if (press & BTN_B) { r->starting = 0; not_late(r); sfx(m, SFX_BACK, EVERYONE); } return; } // only B: they changed their mind
@@ -544,7 +557,7 @@ static void cabinet(Room *r, int me, int press) { // the picker's buttons: the o
     }
     int n = buttons(r), step = press & BTN_LEFT ? n - 1 : press & BTN_RIGHT ? 1 : 0;
     if (r->focus >= n) r->focus = 0;
-    if (press & BTN_B) { r->picker = 0; sfx(m, SFX_BACK, me); } // closed: the next one to come may pick
+    if (press & BTN_B) { sfx(m, SFX_BACK, me); hand_off(r, me); } // closed: someone who watches there picks now (0152), else the next one to come may
     else if (press & BTN_UP || (press & BTN_A && r->focus == 2)) { r->picking = 2; r->pick = 5; while (r->pick < 9 && taken(r, r->pick, -1)) r->pick++; sfx(m, SFX_SELECT, me); }
     else if (step) { r->focus = (r->focus + step) % n; sfx(m, SFX_SELECT, me); }
     else if (!(press & BTN_A)) return;
@@ -562,6 +575,16 @@ int grid_who(int at, int press) { // 5 in a row
     return press & (BTN_UP | BTN_DOWN) ? (at + 5) % 10 : at;
 }
 static void tell(Room *r, int what, int p) { r->news = what; r->news_who = pick_order[r->seat[p].cursor]; r->news_at = r->frame; }
+// 0152: the picker lets go of the cabinet (B, leaving, a break, another character). Someone who pressed A there to watch and still stands there picks now:
+// the first by seat after the old picker. The cabinet shows their face, everyone's news line says so ("You pick the game now!" on theirs). The old picker
+// coming back doesn't take it back: their A makes them a watcher. Nobody watching: the cabinet is free
+static void hand_off(Room *r, int was) {
+    int to = -1;
+    for (int k = 1; k < MAXP && to < 0; k++) { int q = (was + k) % MAXP; if (r->watch >> q & 1 && fine(r, q) && at_cabinet(r, q)) to = q; }
+    if (to < 0 || r->phase != LOBBY || r->starting) { r->picker = r->watch = 0; return; }
+    r->picker = to + 1; r->boss = to; r->picking = r->focus = 0; r->watch &= ~(1 << to); r->idle = 0;
+    tell(r, PICKS_NOW, to); sfx(&r->m, SFX_BUTTON, to);
+}
 // Everyone on the park map (0145), in every phase: choosing a character, walking, at the cabinet. Who plays the game that is on isn't here
 static void map_step(Room *r, const uint16_t *press, const uint16_t *held) {
     if (r->glow && !--r->glow) r->deer = 0;
@@ -572,6 +595,7 @@ static void map_step(Room *r, const uint16_t *press, const uint16_t *held) {
         Seat *s = &r->seat[p];
         Walker *w = &r->walk[p];
         if (w->puff < 0) w->puff++; // the puff someone left in
+        if (!at_cabinet(r, p)) r->watch &= ~(1 << p); // walked away from the cabinet: not watching any more (0152)
         if (on_map(r, p)) fly(r, p);
         else { if (w->splat) w->splat--; if (w->ball < 0) w->ball++; else w->ball = 0; } // off the map: a snowball in the air is gone, one on the snow melts as usual
         if (!s->on || (r->phase != LOBBY && (r->phase == TEAMS ? !s->late : r->m.here[p]))) continue; // who plays, or is on the teams screen
@@ -587,12 +611,14 @@ static void map_step(Room *r, const uint16_t *press, const uint16_t *held) {
         }
         if (s->shown != 1) { if (!s->shown && !s->cpu && p) tell(r, JOINED, p); appear(r, p); sfx(&r->m, SFX_DOOR, quiet ? p : EVERYONE); } // one sound for everyone per join, never over a game
         if (s->cpu) { if (r->phase == LOBBY) wander(r, p); continue; }
-        if (s->stand) { if (!w->sit) sit_down(r, p); continue; } // on a break, or a CPU plays for them: they sit on a bench until they are back (0148)
+        if (s->stand) { if (!w->sit) sit_down(r, p); else if (w->puff > 0) w->puff--; continue; } // on a break, or a CPU plays for them: they sit on a bench until they are back (0148).
+                                                                                                // 0152: the puff of snow they sat down in fades (it stayed, a "cloud" over them)
         if (r->picker == p + 1) cabinet(r, p, press[p]);
         else if (w->sit) { if (press[p] & (BTN_A | BTN_B | 15)) { w->sit = 0; sfx(&r->m, SFX_LAND, p); } } // any button stands them up
         else if (press[p] & BTN_A && !w->left) act(r, p);
         else walk(r, p, held[p]);
     }
+    if (!r->picker) r->watch = 0; // nobody to watch
     if (r->phase != LOBBY || !r->starting) return;
     if (!can_start(r)) { r->starting = 0; not_late(r); sfx(&r->m, SFX_MISS, EVERYONE); } // too few are left for the game (who joins now waits: they never call it off, 0145; the picker who leaves doesn't either, 0148)
     else if (!--r->starting) launch(r);
@@ -678,11 +704,13 @@ static int fine(const Room *r, int p) { const Seat *s = &r->seat[p]; return s->o
 static int playing(const Room *r, int p) { return r->phase == LOBBY || (r->phase == TEAMS ? !r->seat[p].late : r->m.here[p]); } // in the game that is on, if one is
 // The host's powers pass to the next person by seat when the boss leaves, takes a break, or is gone for BOSS_KEEP frames (0145, 0150): one who plays this game.
 // Gone for a moment, they stay the boss and the room waits for them like for anyone. The room starter is never gone. A boss back from a break in the same game takes them back
-static void keep_boss(Room *r) {
+static int gone_for(const Room *r, int p) { const Seat *s = &r->seat[p]; return s->on && !s->cpu && !s->stand && r->gone >> p & 1 && !r->excuse; } // silent, but may be back in a moment
+static void keep_boss(Room *r, int heard) { // heard: who pressed something new in this row (bits). 0152 (fixer): a press that arrives is never "gone": on a hotspot that stops every
+                                            // few seconds someone stays marked silent between copies of the game while their taps still come, and lost the powers after 10 s
     int was = r->boss, b = r->boss_back - 1;
     const Seat *s = &r->seat[was];
-    int away = s->on && !s->cpu && !s->stand && r->gone >> was & 1 && !r->excuse && playing(r, was);
-    r->boss_gone = away ? r->boss_gone + (r->boss_gone < BOSS_KEEP) : 0;
+    int away = gone_for(r, was) && playing(r, was);
+    r->boss_gone = away && !(heard >> was & 1) ? r->boss_gone + (r->boss_gone < BOSS_KEEP) : 0;
     if (b >= 0 && b != was && fine(r, b) && playing(r, b)) r->boss = b; // back from their break: theirs again
     else if (!(playing(r, was) && (fine(r, was) || (away && r->boss_gone < BOSS_KEEP)))) {
         for (int k = 1; k <= 2 * MAXP; k++) { int p = (was + k) % MAXP; if (fine(r, p) && (k > MAXP || playing(r, p))) { r->boss = p; break; } }
@@ -694,12 +722,13 @@ static void keep_boss(Room *r) {
         r->sure = r->boss_gone = 0; if (again_fits(r)) r->again = 1;
         if (r->phase != LOBBY && fine(r, r->boss)) { if (!s->on || s->brk) { tell(r, s->on ? BOSS_BREAK : BOSS_LEFT, was); r->news_by = pick_order[r->seat[r->boss].cursor]; } else tell(r, BOSS_NOW, r->boss); }
     }
-    if (r->picker && (!fine(r, r->picker - 1) || !on_map(r, r->picker - 1))) r->picker = 0; // the picker left, dropped, took a break or chose another character: the cabinet is free.
+    if (r->picker && (!fine(r, r->picker - 1) || !on_map(r, r->picker - 1))) { if (r->starting) r->picker = 0; else hand_off(r, r->picker - 1); } // the picker left, dropped (2 s, 0148), took a break or chose another character:
+                                                                                                                                                    // someone who watches picks now (0152), else the cabinet is free.
                                                                                           // During "starts in 3..." the game starts anyway (0148): everyone agreed, and the boss passed on above
 }
 static void command(Room *r, int p, int cmd) { // BTN_CMD from someone's Miyoo
     if (cmd == CMD_WHO && on_map(r, p) && (!r->starting || r->seat[p].late)) { // never during "starts in 3...": only the picker's B calls it off (0145)
-        vanish(r, p); r->seat[p].locked = r->seat[p].wait = 0; r->seat[p].shown = 2; if (r->picker == p + 1) r->picker = r->starting = 0; sfx(&r->m, SFX_BACK, p); }
+        vanish(r, p); r->seat[p].locked = r->seat[p].wait = 0; r->seat[p].shown = 2; if (r->picker == p + 1) { r->starting = 0; hand_off(r, p); } sfx(&r->m, SFX_BACK, p); }
     if (cmd == CMD_TREE && on_map(r, p) && r->picker != p + 1) { appear(r, p); sfx(&r->m, SFX_DOOR, p); }
     if (cmd == CMD_BREAK) take_break(r, p); // START > Take a break (0148), on the map and in games
 }
@@ -714,17 +743,19 @@ int parked(const Room *r, int p) { const Seat *s = &r->seat[p]; return s->on && 
 int can_take(const Room *r, int p) {
     if (p < 0 || p >= MAXP || !fine(r, p) || r->idle_of != (r->phase == LOBBY ? r->picker : r->boss + 1)) return 0;
     if (r->phase == LOBBY) return r->picker && r->picker != p + 1 && !r->starting && r->idle >= IDLE_CABINET && at_cabinet(r, p);
-    if (p == r->boss || !playing(r, p) || r->idle < ((r->phase == HOWTO || r->phase == TEAMS) && r->seat[r->boss].ready ? IDLE_READY : IDLE_BOSS)) return 0; // a ready boss waits like everyone else: longer
+    if (p == r->boss || !playing(r, p) || r->idle < (r->phase == TEAMS && r->seat[r->boss].ready ? IDLE_READY : IDLE_BOSS)) return 0; // a ready boss waits like everyone else: longer
     if (in_game(r)) return (r->wait | r->pause) != 0;
-    if (r->phase == HOWTO || r->phase == TEAMS) return waits(r) && r->seat[p].ready && (r->phase == HOWTO || teams_fit(r));
+    if (r->phase == HOWTO) return waits(r) != 0; // 0152: only the boss starts the game (holding A): 30 seconds without a button from them, anyone in it may start it
+    if (r->phase == TEAMS) return waits(r) && r->seat[p].ready && teams_fit(r);
     return (r->phase == RESULT || r->phase == PODIUM) && r->timer >= readable(r) && !r->sure;
 }
 static int take_over(Room *r, int p) { // CMD_TAKE: p goes on for them ("Adam goes on for Charly"). Returns an order to carry out now
     int was = r->phase == LOBBY ? r->picker - 1 : r->boss, go = 0;
     r->boss = p; r->idle = r->boss_back = r->boss_gone = 0;
-    if (r->phase == LOBBY) { r->picker = p + 1; r->picking = r->focus = 0; } // the cabinet's first page
+    if (r->phase == LOBBY) { r->picker = p + 1; r->picking = r->focus = 0; r->watch &= ~(1 << p); } // the cabinet's first page
     else if (in_game(r)) { for (int q = 0; q < MAXP; q++) if (r->wait >> q & 1) stand_in(r, q); r->pause = 0; } // a CPU plays for whom it waited for, like the boss's "A CPU plays for"
-    else if (r->phase == HOWTO || r->phase == TEAMS) { for (int q = 0, slow = waits(r); q < MAXP; q++) if (slow >> q & 1 && q != p) stand_in(r, q); go = ORDER_GO; } // like the boss's held A: a CPU plays for who isn't ready (0148)
+    else if (r->phase == HOWTO) go = ORDER_GO; // like the boss's held A: the game starts, nobody becomes a CPU (0152)
+    else if (r->phase == TEAMS) { for (int q = 0, slow = waits(r); q < MAXP; q++) if (slow >> q & 1 && q != p) stand_in(r, q); go = ORDER_GO; } // like the boss's held A: a CPU plays for who isn't ready (0148)
     else r->seat[p].ready = 1; // the results and Party Mode's pages: on, with the choice that shows ("Play again" first)
     tell(r, GOES_ON, p); r->news_by = pick_order[r->seat[was].cursor];
     sfx(&r->m, SFX_CONFIRM, EVERYONE);
@@ -787,7 +818,7 @@ void room_step(Room *r, const Row *row) {
     r->menus = menus;
     r->gone = row->away & row->present;
     r->excuse = row->order & ORDER_MINE ? 180 : r->excuse - (r->excuse > 0); // before keep_boss(): the room starter's own drop never moves the powers
-    keep_boss(r);
+    { int heard = 0; for (int p = 0; p < MAXP; p++) heard |= (press[p] || cmd[p]) << p; keep_boss(r, heard); }
     int from = 0; // who gave the order: the room starter's Miyoo (Row.order), or the boss's command
     for (int p = 0; p < MAXP; p++) { // the boss's orders come as commands when the boss isn't the room starter
         if (cmd[p] == CMD_TAKE) { if (can_take(r, p)) { int go = take_over(r, p); if (go && !order) { order = go; from = p; } } } // 0148: held A, after a long time without a button from them
@@ -807,7 +838,9 @@ void room_step(Room *r, const Row *row) {
     if (order == ORDER_CPU && who < MAXP && r->phase == LOBBY) { if (r->picker == from + 1 && on_map(r, who)) take_break(r, who); } // the picker puts someone on the map on a break (0148), never anything more
     else if (order == ORDER_CPU && who < MAXP) stand_in(r, who); // also for the room starter (seat 0): they walked off, the room stays open. Their next button ends it
     if (order == ORDER_WITHOUT && who < MAXP && m->here[who] && (r->phase == HOWTO || in_game(r))) { left_game(r, who); m->here[who] = r->seat[who].stand = r->seat[who].brk = 0; tell(r, WITHOUT, who); }
-    if (order == ORDER_GO && r->phase != LOBBY && !in_game(r) && (r->phase != TEAMS || teams_fit(r))) for (int p = 0, slow = waits(r); p < MAXP; p++) if (slow >> p & 1 && p != r->boss) { r->seat[p].ready = 1; if (r->phase == HOWTO || r->phase == TEAMS) stand_in(r, p); } // a CPU plays for whom it skips (0148), until their next button
+    if (order == ORDER_GO && r->phase == HOWTO) { if (!few(r) && !lopsided(r)) phase(r, COUNT); } // 0152: the boss held A (or chose "Start the game"): it starts. Nobody becomes a CPU for not
+                                                                                                 // pressing A; a lost connection waits in the 3-2-1 like in a game
+    else if (order == ORDER_GO && r->phase != LOBBY && !in_game(r) && (r->phase != TEAMS || teams_fit(r))) for (int p = 0, slow = waits(r); p < MAXP; p++) if (slow >> p & 1 && p != r->boss) { r->seat[p].ready = 1; if (r->phase == TEAMS) stand_in(r, p); } // a CPU plays for whom it skips (0148), until their next button
     map_step(r, press, held); // also while a game is paused
     if (in_game(r) && frozen(r, press, held)) { r->timer--; return; }
     int last = r->phase == RESULT || r->phase == PODIUM, early = r->phase == HOWTO || r->timer < (last ? readable(r) : 21), choose = can_again(r), boss = r->boss, b = press[boss];
@@ -844,8 +877,8 @@ void room_step(Room *r, const Row *row) {
     case HOWTO: if (few(r) || lopsided(r)) { r->news = NOT_ENOUGH; r->news_at = r->frame; to_lobby(r); } else howto(r, press); break; // everyone else left: no how-to, 3-2-1 and results for one
     case COUNT:
         if (few(r) || lopsided(r)) { r->news = NOT_ENOUGH; r->news_at = r->frame; to_lobby(r); break; }
-        if (r->timer % 45 == 1 && r->timer < 135) sfx(m, SFX_COUNTDOWN, EVERYONE);
-        if (r->timer >= 135) { sfx(m, SFX_GO, EVERYONE); played(r, choice(r)); played(r, r->game | (m->endless ? ENDLESS : 0)); phase(r, PLAY); } // also the games of Party Mode
+        if (r->timer % 45 == 1 && r->timer < 135 && !picks_first(r)) sfx(m, SFX_COUNTDOWN, EVERYONE);
+        if (r->timer >= 135 || picks_first(r)) { if (!picks_first(r)) sfx(m, SFX_GO, EVERYONE); played(r, choice(r)); played(r, r->game | (m->endless ? ENDLESS : 0)); phase(r, PLAY); } // also the games of Party Mode
         break;
     case PLAY:
         for (int p = 0; p < MAXP; p++) {
@@ -858,7 +891,8 @@ void room_step(Room *r, const Row *row) {
             next[p] = now; press[p] = now & ~m->held[p] & (bot ? GAME_KEYS : press[p]);
             m->lag[p] = bot || !m->here[p] ? 0 : clampi(row->lag, 0, LAG_MAX); // how late these buttons are (park.h, LAG)
         }
-        for (int p = 0; p < MAXP; p++) { m->held[p] = next[p]; m->pressed[p] = press[p]; }
+        m->cpus = 0;
+        for (int p = 0; p < MAXP; p++) { m->held[p] = next[p]; m->pressed[p] = press[p]; m->cpus |= (m->here[p] && (r->seat[p].cpu || r->seat[p].stand)) << p; }
         m->boss = r->boss; // after keep_boss(): who has the host's powers now
         m->menus = r->menus; // whose START menu is open (0150): only for the game's words
         games[r->game]->step(r->state, m);
@@ -1322,7 +1356,7 @@ static void party_settings(const Room *r) { // the host's box over the lobby (01
     static const char *const about[3] = { "Everyone for themselves", "Random teams, kept all party", "Choose teams, kept all party" };
     char t[24];
     box(16, 56, 208, 88);
-    text(120, 67, "Party Mode", RED);
+    text(120, 67, "Party Mode setup", RED);
     for (int i = 0; i < 2; i++) {
         int y = 88 + i * 22, on = r->pick == i;
         if (i) snprintf(t, sizeof t, "%s", how[r->party_teams]); else snprintf(t, sizeof t, "%d games", lengths[r->party]);
@@ -1334,6 +1368,7 @@ static void party_settings(const Room *r) { // the host's box over the lobby (01
     text(120, 132, about[r->party_teams], DARK);
     ui_hint("+: Change  A: Done");
 }
+static const char *party_hint(const Room *r) { static char t[64]; snprintf(t, sizeof t, "A: Setup: %d games, %s", lengths[r->party], r->party_teams ? r->party_teams == 1 ? "random teams" : "choose teams" : "no teams"); return t; } // 0152
 // The game cabinet's menu (0145): the old host's lobby. Everyone in the room is on the character grid; the picker has the row of buttons. Anyone else
 // who looks sees the picker's cursor, "NAME is picking", and wishes with A
 static void hold_bar(void) { for (int i = 0, night = small[165 * GW], w = ui_hold * GW / HOLD_GO; i < 15 * GW; i++) if (i % GW < w && small[165 * GW + i] == night) small[165 * GW + i] = GREEN_TAG; } // held A: a bar behind the hint's words
@@ -1400,7 +1435,7 @@ static void draw_cabinet(const Room *r, int me) {
     else if (gone) snprintf(t, sizeof t, "Waiting for %s...", who_are(r, gone));
     else t[0] = 0;
     const char *label[4] = { "Start!", "Games", "CPUs", how[team_mode(r)] };
-    if (r->game == PARTY) { snprintf(len, sizeof len, r->party_teams ? "%d in teams" : "%d games", lengths[r->party]); label[3] = len; } // how many, and teams (0142)
+    if (r->game == PARTY) { snprintf(len, sizeof len, "Setup"); label[3] = len; } // how many games, and the teams (0142), behind "Setup" (0152: "5 games" hid the teams)
     int all = buttons(r), pad = 12, gap = 6, sum = 0, x;
     for (int i = 0; i < all; i++) sum += text_width(label[i]);
     if (sum + all * pad + (all - 1) * gap > 228) pad = 10, gap = 4; // "Random teams" and "Choose teams": a little tighter, so all four fit
@@ -1426,7 +1461,7 @@ static void draw_cabinet(const Room *r, int me) {
         ui_hint(t);
     }
     else if (r->picking == 3) party_settings(r);
-    else ui_hint(r->focus == 1 ? "A: See all games  B: Close" : r->focus == 2 ? "A: Let the Miyoo play some characters" : r->focus == 3 && all > 3 ? r->game == PARTY ? "A: How many games, and teams" : team_mode(r) == 2 ? "Everyone chooses a team  A: Change" : team_mode(r) ? "Random teams  A: Change" : "Everyone for themselves  A: Change" :
+    else ui_hint(r->focus == 1 ? "A: See all games  B: Close" : r->focus == 2 ? "A: Let the Miyoo play some characters" : r->focus == 3 && all > 3 ? r->game == PARTY ? party_hint(r) : team_mode(r) == 2 ? "Everyone chooses a team  A: Change" : team_mode(r) ? "Random teams  A: Change" : "Everyone for themselves  A: Change" :
             t[0] ? t : n < few ? "Alone? Press Up to add CPUs" : r->endless ? "A: Start  B: Close  Y: Top 5" : "A: Start  B: Close  START: Menu");
 }
 static const char *const cabinet_rows[37] = { // the game cabinet (0145), our own: a marquee, the screen, the buttons and the coin door. 26x37, its feet on the cell's bottom
@@ -1579,13 +1614,28 @@ static void draw_map(const Room *r, int me) {
         while (i > 0 && (thing_at(r, order[i - 1], &fx, &g), g > f)) { order[i] = order[i - 1]; i--; }
         order[i] = k;
     }
-    for (int i = 0; i < n; i++) { int px, f; thing_at(r, order[i], &px, &f); if (order[i] != CABINET && behind(px, f)) draw_thing(r, order[i], cam_x, cam_y); }
+    // 0152: one pass, nearest last, so whoever stands lower is always in front (CPUs too; equal rows keep the seat order, so nobody flickers). Before, people
+    // behind something were drawn in a pass of their own before everyone else, and a farther person in the second pass covered a nearer one.
+    // The top layer (roofs, treetops) and the tree's decorations go first, and someone behind them gets those pixels back over them (cover)
+    static uint8_t cover[GW * GH];
+    static uint16_t before[GW * GH];
+    memset(cover, 0, sizeof cover);
     for (int y = 0; y < GH; y++) { // the top layer: roofs and treetops over the people behind them
         const uint16_t *s = art_world_top.px + (cam_y + y) * 512 + cam_x;
-        for (int k = 0; k < GW; k++) if (s[k] != CLEAR) small[y * GW + k] = s[k];
+        for (int k = 0; k < GW; k++) if (s[k] != CLEAR) { small[y * GW + k] = s[k]; cover[y * GW + k] = 1; }
     }
+    memcpy(before, small, sizeof before);
     draw_tree(r, cam_x, cam_y);
-    for (int i = 0; i < n; i++) { int px, f; thing_at(r, order[i], &px, &f); if (order[i] == CABINET || !behind(px, f)) draw_thing(r, order[i], cam_x, cam_y); }
+    for (int i = 0; i < GW * GH; i++) cover[i] |= small[i] != before[i];
+    for (int i = 0; i < n; i++) {
+        int px, f, k = order[i];
+        thing_at(r, k, &px, &f);
+        if (k == CABINET || !behind(px, f)) { draw_thing(r, k, cam_x, cam_y); continue; }
+        int x0 = clampi(px - cam_x - 24, 0, GW), x1 = clampi(px - cam_x + 24, 0, GW), y0 = clampi(f - cam_y - 56, 0, GH), y1 = clampi(f - cam_y + 8, 0, GH); // all of them, with a splat
+        for (int y = y0; y < y1; y++) memcpy(before + y * GW + x0, small + y * GW + x0, (x1 - x0) * sizeof *small);
+        draw_thing(r, k, cam_x, cam_y);
+        for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) if (cover[y * GW + x]) small[y * GW + x] = before[y * GW + x]; // the roof or treetop stays in front of them
+    }
     for (int p = 0; p < MAXP; p++) { // snowballs in the air, over everything
         const Walker *w = &r->walk[p];
         if (!on_map(r, p) && w->puff < 0) { walker_at(r, p, &x, &feet); puff_at(x - cam_x, feet - cam_y, -w->puff); } // the puff someone left in
@@ -1762,6 +1812,17 @@ static void draw_miyoo(int x, int y, int unused) { // 130x128. unused: buttons t
         text(bx + 1, by + 1 + down, i ? "A" : "B", WHITE);
     }
 }
+static void howto_hint(const Room *r, int me, int at) { // 0152: only the boss starts the game, by holding A. Anyone else's A just shows they are ready
+    char t[80];
+    int ready = r->seat[me].ready, take = can_take(r, me);
+    if (r->seat[me].stand) { ui_hint("A CPU plays for you  A: I'm back!"); return; } // on a break (0148)
+    if (me == r->boss) snprintf(t, sizeof t, "%sHold A: Start!  %s", ready ? "" : at ? "A: Ready  " : "A: Next  ", ready ? "B: Not ready" : "START: Menu");
+    else if (take) snprintf(t, sizeof t, "Hold A to start  START: Menu"); // the boss pressed nothing for 30 seconds (0148)
+    else if (ready) snprintf(t, sizeof t, "%s starts the game  B: Not ready", boss_name(r));
+    else snprintf(t, sizeof t, at ? "A: Ready!  START: Menu" : "A: Next  START: Menu");
+    ui_hint(t);
+    if (me == r->boss || take) hold_bar();
+}
 static void draw_howto(const Room *r, int me) {
     const GameDef *d = games[r->game];
     const Match *m = &r->m;
@@ -1791,7 +1852,7 @@ static void draw_howto(const Room *r, int me) {
             ready += ok; x += 16;
         }
     snprintf(t, sizeof t, "Ready %d/%d", ready, n); text_at(236 - text_width(t), 156, t, ready * 2 >= n ? GREEN : WHITE);
-    if (in && r->seat[me].ready) wait_hint(r, me, "B: Not ready"); else ui_hint(!in ? "You play in the next game" : at ? "A: Ready!  START: Menu" : "A: Next  START: Menu");
+    if (in) howto_hint(r, me, at); else ui_hint("You play in the next game");
     if (r->decider && r->timer < 150) { // the Decider (0142): a big ribbon for 2.5 seconds, then "Decider!" stays at the top left
         int y = 58;
         rect(8, y + 6, 224, 30, RGB(136, 16, 32)); rect(16, y, 208, 42, RGB(208, 32, 48)); rect(16, y + 41, 208, 1, RGB(136, 16, 32)); // 208 wide: "Red 13 - 13 Blue: one more game" is 195
@@ -1989,12 +2050,8 @@ static int draw_team_result(const Room *r, int me, int low) {
     const GameDef *d = games[r->game];
     const Match *m = &r->m;
     char t[48], num[48];
-    int brief = 0, nb = new_best(r, me) && (!d->own || best_is_own(d)), tagged = 0; // otherwise the "New best" line says it
-    for (int p = 0; p < MAXP; p++) if (m->here[p]) { // without the unit for everyone if one doesn't fit
-        if (d->own) count_text(num, sizeof num, m->own[p], own_unit(d), 0); else if (!result_text(r, p, num, sizeof num, 0)) continue;
-        brief |= 22 + text_width(names[m->who[p]]) + 6 + text_width(num) > 108 && !d->cut_names; // .cut_names: the name is cut instead (0146)
-    }
-    int lists[2][MAXP], ks[2] = { 0, 0 }, totals[2] = { 0, 0 }, places[2] = { MAXP, MAXP }, head_brief = 0;
+    int brief = 0, nb = new_best(r, me) && (!d->own || best_is_own(d)), tagged = 0, mine_done = 0; // otherwise the "New best" line says it
+    int lists[2][MAXP], vals[2][MAXP], ks[2] = { 0, 0 }, totals[2] = { 0, 0 }, places[2] = { MAXP, MAXP }, head_brief = 0;
     for (int b = 0; b < 2; b++) {
         int *list = lists[b], k = 0;
         for (int p = 0; p < MAXP; p++) if (m->here[p] && m->team[p] == b) { // best first; equal ones by seat
@@ -2003,14 +2060,26 @@ static int draw_team_result(const Room *r, int me, int low) {
             list[at] = p; if (m->own[p] != OWN_NONE) totals[b] += m->own[p];
             if (r->seat[p].place < places[b]) places[b] = r->seat[p].place;
         }
+        for (int i = 0; i < k; i++) vals[b][i] = m->own[list[i]];
+        if (k && d->runs) { // 0152: the game's own rows, in its order (Reindeer Relay: every leg as it was run), only of people on the page
+            int seat[MAXP], v[MAXP], n = d->runs(r->state, m, b, seat, v, MAXP), lead = list[0];
+            k = 0;
+            for (int i = 0; i < n && i < MAXP; i++) if (seat[i] >= 0 && seat[i] < MAXP && m->here[seat[i]]) { list[k] = seat[i]; vals[b][k++] = v[i]; }
+            if (!k) { list[0] = lead; vals[b][0] = OWN_NONE; k = 1; } // nobody ran: still the team's first person, with "-"
+        }
         ks[b] = k;
         if (!k) continue;
+        for (int i = 0; i < k; i++) { // without the unit for everyone if one doesn't fit
+            int p = list[i];
+            if (d->own) count_text(num, sizeof num, vals[b][i], own_unit(d), 0); else if (!result_text(r, p, num, sizeof num, 0)) continue;
+            brief |= 22 + text_width(names[m->who[p]]) + 6 + text_width(num) > 108 && !d->cut_names; // .cut_names: the name is cut instead (0146)
+        }
         team_total(r, list[0], totals[b], num, sizeof num, 0);
         gain_text(r, list[0], t, sizeof t);
         head_brief |= 18 + text_width(b ? "Blue" : "Red") + (*t ? 6 + text_width(t) : 0) + 8 + text_width(num) > 108; // both teams without the unit if one doesn't fit
     }
     for (int b = 0; b < 2; b++) {
-        int x = 4 + b * 118, *list = lists[b], k = ks[b], total = totals[b], place = places[b], h = low ? 126 : 144;
+        int x = 4 + b * 118, *list = lists[b], *val = vals[b], k = ks[b], total = totals[b], place = places[b], h = low ? 126 : 144;
         rect(x, 20, 114, h, team_colors[b]); rect(x + 2, 36, 110, h - 18, b ? RGB(208, 224, 255) : RGB(255, 216, 216));
         if (k) sprite(&art_medals, place > 0, x + 9, 28, 0);
         text_at(x + 18, 28, b ? "Blue" : "Red", WHITE);
@@ -2023,10 +2092,12 @@ static int draw_team_result(const Room *r, int me, int low) {
         for (int i = 0; i < k; i++) {
             int p = list[i], y = 38 + pitch / 2 + i * pitch, shown = r->timer >= 10 + i * 8, has = 1, n = (int)strlen(names[m->who[p]]);
             char who[24];
-            if (d->own) count_text(num, sizeof num, m->own[p], own_unit(d), brief); else has = result_text(r, p, num, sizeof num, brief);
+            if (d->own) count_text(num, sizeof num, val[i], own_unit(d), brief); else has = result_text(r, p, num, sizeof num, brief);
             snprintf(who, sizeof who, "%s", names[m->who[p]]);
             while (d->cut_names && has && n > 1 && 22 + text_width(who) + 4 + text_width(num) > 108) snprintf(who, sizeof who, "%.*s.", --n, names[m->who[p]]); // "Cher." (0146)
-            if (p == me && nb && !(has && *num == '+')) tagged = best_tag(x + 22 + text_width(who) + 4, x + 108 - (has ? text_width(num) + 4 : 0), y + 1, 0) && pitch >= 12;
+            int best_row = p == me && !mine_done && (!d->runs || val[i] == m->own[p]); // with .runs: the row of their own number (their best leg)
+            if (best_row) mine_done = 1;
+            if (best_row && nb && !(has && *num == '+')) tagged = best_tag(x + 22 + text_width(who) + 4, x + 108 - (has ? text_width(num) + 4 : 0), y + 1, 0) && pitch >= 12;
             if (!shown) continue;
             if (p == me) rect(x + 2, y - pitch / 2, 110, pitch, RGB(255, 236, 128));
             int cheer = !place && r->timer / 16 % 2 && !(r->quit >> p & 1); // who left doesn't cheer (0150)
@@ -2035,7 +2106,7 @@ static int draw_team_result(const Room *r, int me, int low) {
             text_at(x + 22, y + 1, who, p == me ? RED : DARK);
             if (r->quit >> p & 1) shade(x + 2, y - pitch / 2, 110, pitch, GONE_GREY, 12); // 0150: left the game
             left_tag(r, p, x + 22 + text_width(who) + 4, x + 108 - (has ? text_width(num) + 4 : 0), y + 1);
-            if (p == me && tagged) best_tag(0, x + 108 - (has ? text_width(num) + 4 : 0), y + 1, 1);
+            if (best_row && tagged) best_tag(0, x + 108 - (has ? text_width(num) + 4 : 0), y + 1, 1);
             if (has) text_at(x + 108 - text_width(num), y + 1, num, DARK);
         }
     }
@@ -2231,8 +2302,9 @@ static const struct Spot { const char *name; uint8_t x, y, zoom, go, end, half, 
     { "Skate Race", 120, 70, 4, 70, 22, 46, 24, 0 }, // Curling and Skate Race: Finish! over the ice, clear of the score bar and the pack at the line
     { "", 120, 70, 4, 70, 160, 46, 24, 0 } }; // the others
 static const char *const news_what[] = { "", "%s left", "%s was removed", "CPU plays for %s", "%s is back!", "Going on without %s", "Not enough people left", "Too many on one team! Even them out", "%s joined!", "Too many people for this game", "The room doesn't fit that game now",
-                                       "%s takes a break", "%s goes on for %s", "%s is the boss now", "%s left, %s is the boss", "%s on a break, %s is boss" };
-static void news_text(const Room *r, char *t, int size) { snprintf(t, size, news_what[r->news], names[r->news_who], names[r->news_by]); }
+                                       "%s takes a break", "%s goes on for %s", "%s is the boss now", "%s left, %s is the boss", "%s on a break, %s is boss", "%s picks the game now" };
+static int news_me = -1; // drawing only: this Miyoo's character, -1: none
+static void news_text(const Room *r, char *t, int size) { if (r->news == PICKS_NOW && r->news_who == news_me) snprintf(t, size, "You pick the game now!"); else snprintf(t, size, news_what[r->news], names[r->news_who], names[r->news_by]); } // 0152: the new picker is told
 int news_width(const Room *r) { // the line that everyone sees for 4 seconds: its width, 0 when there is none
     char t[48];
     if (!r->news || r->frame - r->news_at > 240) return 0;
@@ -2268,7 +2340,7 @@ static void draw_pause(const Room *r, int me) {
     if (take) hold_bar();
 }
 static void draw_phase(const Room *r, int me);
-void room_draw(const Room *r, int me) { news_y = 0; draw_phase(r, me); draw_news(r); }
+void room_draw(const Room *r, int me) { news_y = 0; news_me = me >= 0 && me < MAXP && r->seat[me].on ? pick_order[r->seat[me].cursor] : -1; draw_phase(r, me); draw_news(r); }
 static void draw_phase(const Room *r, int me) {
     const Match *m = &r->m;
     if (me >= 0 && !r->seat[me].on) me = -1;
@@ -2304,13 +2376,11 @@ static void draw_phase(const Room *r, int me) {
     }
     if (r->phase == COUNT) {
         char t[2] = { '3' - r->timer / 45, 0 };
-        int tag = s->tag, pick = 0;
-        if (games[r->game]->duel) { int side[2] = { 0, 0 }; for (int p = 0; p < MAXP; p++) side[m->team[p] & 1] += m->here[p] != 0; pick = side[0] != 1 || side[1] != 1; } // Ping Pong's pick screen (more than 1 v 1)
-        if (pick) { tag = 0; rect(4, 147, 232, 18, RGB(16, 24, 72)); text_big(120, 159, t, YELLOW, 2); } // its columns say the team; the 3 goes on its bottom line, never over the names (0148)
-        else text_big(s->x, s->y, t, YELLOW, s->zoom);
+        int tag = picks_first(r) ? 0 : s->tag; // the pick screen's columns say the team
+        if (!picks_first(r)) text_big(s->x, s->y, t, YELLOW, s->zoom); // 0152: Ping Pong's pick screen has no 3-2-1 (it starts at once); its "Get ready" comes before the serve
         if (m->teams && in >= 0 && tag) ui_tag(120 - text_width(m->team[in] ? "You are BLUE" : "You are RED") / 2 - 5, tag < 40 && news_width(r) ? 40 : tag, m->team[in] ? "You are BLUE" : "You are RED", team_colors[m->team[in]]); // clear of people, and under the news
     }
-    if (r->phase == PLAY && m->tick < 40 && s->go && !r->thaw) text_big(s->x, s->go, "GO!", YELLOW, s->x < 30 ? 2 : 3);
+    if (r->phase == PLAY && m->tick < 40 && s->go && !r->thaw && !picks_first(r)) text_big(s->x, s->go, "GO!", YELLOW, s->x < 30 ? 2 : 3);
     if (r->phase == FINISH) { // a ribbon, so the last picture stays visible
         int y = in < 0 && s->end > 145 ? 145 : s->end, w = s->half; // above a watcher's hint
         rect(112 - w, y + 4, 16 + 2 * w, 13, RGB(136, 16, 32));
