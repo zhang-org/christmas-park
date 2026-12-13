@@ -92,18 +92,19 @@ Decision 0152. Two Miyoos; the server ones need the server on.
 
 ## New in version 27: Snow Volleyball
 
-Decision 0152: Volleyball is rebuilt. One Miyoo with CPUs is enough for 1 to 6; two Miyoos for the rest.
-1. **Serve with the meter:** when it's your serve, hold A. A meter next to you fills up. Let go when the yellow marker is in the red box: "Power serve!", a fast low serve. Let go early: a slower lob. Hold too long: "Too slow! Try again" (no point lost); let go and hold again. Hold a D-pad direction when you let go to pick where it lands (9 spots). You can't walk while serving.
-2. **Who hits next:** the one who plays the ball has a blinking ring round their feet; yours also gets a bouncing arrow. The pink ring with a dot on the snow is where the ball comes down: stand on it and press A (you can press a little early, A stays ready).
-3. **Spam bump:** 3 v 3, everyone mashing A. Nobody hits it twice in a row, nobody hits it while it's still going up, and the 3rd hit always goes over. It should look like passing, not a pile of people.
-4. **Spike on the 2nd hit:** 1 v 1 with a CPU. Bump the ball (it goes up in front of you near the net), then press B to jump into it: a Spike goes over. Jump on the very first hit instead: just a bump, and the bottom line says "No spike on the 1st hit".
-5. **The Smash:** the ball glows at the top of a bump or set. Jump so you meet it right then: "Smash!" with a small burst. It's fast but you can see it coming; a Spike is slower. Hold the D-pad while jumping to aim it (a small mark shows where).
-6. **Returning a Smash:** let a CPU smash at you (they only spike on the 3rd hit, about 1 in 4). Run to the ring: you should be able to get most of them, but one into an empty corner may be out of reach.
-7. **1 v 1 and 3 v 3:** in 1 v 1 you may hit twice in a row (bump, set, spike all yourself). In 3 v 3 the set goes to whoever stands nearest the net. Say if points feel too long: the CPUs miss more as a rally goes on, but rallies can now last 15 to 20 s.
-8. **The how-to:** its 3 pages show a rally, a power serve and a Smash within a few seconds each.
-9. **Nobody serves:** when it's your serve, put the Miyoo down for 20 s. The bottom line says "A CPU serves for you" (the others see "A CPU serves for" your name) and the CPU serves. Press any button on your next serve: it's yours again.
-10. **A friend's ball:** 2 v 2 with a friend. When the ball comes to your friend (their ring blinks), press A anyway: your bottom line says "Charly plays this one" (your friend's name), and you don't touch it.
-11. **Jumping while running:** run toward the ball and press B: you keep going, but only about half as fast, so the jump stays near the ball. Try it on the Server too, where buttons come a little late: does the 2nd hit (the set) still feel reachable?
+Decision 0152: Volleyball is rebuilt to feel like Beach Volley Folly. One Miyoo with CPUs is enough for 1 to 6; two Miyoos for the rest.
+1. **Hitting:** run onto the pink ring where the ball comes down and press A as it reaches you. You swing at once, with a sound, even if you miss. Press too early and the swing is over before the ball gets there; press again a moment later (a press just after a swing isn't lost: it swings as soon as it can). Does any A ever feel dead? Does standing on the ring feel like enough?
+2. **Who plays it:** anyone on your side can hit the ball, except whoever hit it last (their ring turns grey). A small star shows who is nearest; it's only a hint. 3 v 3, everyone mashing A: nobody hits it twice in a row or while it's still going up.
+3. **Where it goes:** your 1st hit goes up to the friend nearest you, about a second in the air. The 2nd hit is a high set by the net. The 3rd goes over; hold a direction to pick where.
+4. **Spiking:** when your side has hit it once or twice and it comes down by the net, press B to jump, then A in the air. A crosshair appears on the other court; slide it with the D-pad while you're in the air. The spike goes right to it, faster than anyone can run. Jump so you hit it at the top of your jump: "Smash!", a little faster. A jump on the 1st hit is just a pass ("No spike on the 1st hit"). If you hit it last, a jump shows no crosshair: a friend has to play it.
+5. **Fooling the CPUs:** aim at one spot, then slide the crosshair somewhere else just before you hit. The CPUs run to where the crosshair was a moment ago, so a late switch should often win the point. Is the crosshair too fast or too slow?
+6. **Blocking:** when someone on the other side jumps to spike, jump by the net in front of them. If the ball hits your hands it drops back on their side ("Block!") or pops up on yours for a free hit. CPUs block only now and then.
+7. **Serving:** tap A for a plain serve to where the D-pad points. Or hold A: a meter fills; let go in the red box for a "Power serve!". Hold too long: "Too slow! Try again" (no point lost).
+8. **Returning spikes:** let a CPU spike at you (only now and then, on their 3rd hit). You should get some but not all.
+9. **1 v 1:** you may hit it twice in a row when you're alone (pass, set, spike all yourself).
+10. **The how-to:** its pages show a rally, a power serve and a Smash within a few seconds each.
+11. **Nobody serves:** when it's your serve, put the Miyoo down for 20 s. A CPU serves for you ("A CPU serves for you"). Press any button on your next serve: it's yours again.
+12. **On the Server or a hotspot:** your buttons arrive a little late there. Does hitting still feel on time? Say if passes or spikes feel harder than on one Miyoo.
 
 ## New in version 27: the connection in every game
 

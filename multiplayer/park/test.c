@@ -956,18 +956,20 @@ static void dodge_blizzard(void) {
     }
     printf("  ok: Snowball Dodge's blizzard: a careful player who rolls just in time gets through all %d walls (%d tries, walls reach someone at least %d frames apart, the roll is back after 90)\n", walls, tries, worst);
 }
-// Snow Volleyball (rebuilt in version 27, 0152): the serve meter, who is up, when a touch happens, spikes, speeds, lag, and the rules that stay.
+// Snow Volleyball (rebuilt in version 27, 0152, then redone like Beach Volley Folly's feel): the serve (tap and hold), who touches (anyone but the last, never
+// going up, nearest hands then seat), the swing, where touches go, spikes with the crosshair, blocks, the CPUs' late look at the crosshair, lag, and the rules that stay.
 // VolleyHead: games/volley.c's Volley (keep it the same; its size is checked below)
-typedef struct { int32_t x, d, z, vx, vd, jump, armed, flip, moving; } VPlayer;
+typedef struct { int32_t x, d, z, vx, vd, jump, swing, flip, moving, ax, ad; } VPlayer;
 typedef struct { int32_t x, d, z, vx, vd, vz; } VBall;
 typedef struct {
     int32_t phase, t, time, extra, pts[2], serving, server, turn[2], rallies, hits, overs, late, since, holding, mark, box, waitrel;
     VBall b;
-    int32_t on, touches, fast, served, up, last, credit[2], winner, lx, ld, word, wx, wy, wt, wp, boom, seen[MAXP], side[MAXP], hint[MAXP], hintt[MAXP];
+    int32_t on, touches, fast, served, star, last, credit[2], winner, lx, ld, word, wx, wy, wt, wp, boom, seen[MAXP], side[MAXP], hint[MAXP], hintt[MAXP];
     VPlayer s[MAXP];
-    int32_t rally, longest, smashes[MAXP], idle, bot;
+    int32_t rally, longest, smashes[MAXP], idle, bot, flying, aim[2][32];
 } VolleyHead;
-enum { V_SERVE, V_RALLY, V_POINT, VW_BUMP = 1, VW_SET, VW_OVER, VW_SPIKE, VW_SERVE, VW_NET, VW_TWICE, VW_OUT, VW_ACE, VW_SMASH, VH_SLOW = 1, VH_FIRST = 2 };
+enum { V_SERVE, V_RALLY, V_POINT, VW_BUMP = 1, VW_SET, VW_OVER, VW_SPIKE, VW_SERVE, VW_NET, VW_TWICE, VW_OUT, VW_ACE, VW_SMASH, VW_BLOCK, VH_SLOW = 1, VH_FIRST = 2 };
+enum { VSWING = 12, VREST = 5, VMARKV = 192, VG = 18, VSERVET = 60, VGOODZ = 62, VSETZ = 56 };
 #define VNET (100 * ONE)
 static const GameDef *vd_;
 static _Alignas(8) uint8_t vst[GAME_BYTES];
@@ -996,6 +998,9 @@ static void vshot(const char *dir, const char *name, int me) {
     fclose(f);
 }
 static int vside(int x) { return x >= VNET; }
+static _Alignas(8) uint8_t vkeep[GAME_BYTES]; static Match vkm;
+static void vsave(void) { vkm = vm; memcpy(vkeep, vst, sizeof vkeep); }
+static void vload(void) { vm = vkm; memcpy(vst, vkeep, sizeof vkeep); }
 // Where the ball comes down if nobody touches it (the game itself, played on a copy): x, d, and in how many frames
 static int vland(int *x, int *d) {
     static _Alignas(8) uint8_t keep[GAME_BYTES]; Match km = vm; memcpy(keep, vst, sizeof keep);
@@ -1005,11 +1010,22 @@ static int vland(int *x, int *d) {
     memcpy(vst, keep, sizeof keep); vm = km;
     return f;
 }
+// A perfectly timed A: on a copy, would p touch the ball this frame with A added to b? Then add it
+static void vperfect(uint16_t *b, int p) {
+    static _Alignas(8) uint8_t keep[GAME_BYTES]; Match km = vm; memcpy(keep, vst, sizeof keep);
+    uint16_t t[MAXP]; memcpy(t, b, sizeof t); t[p] |= BTN_A;
+    int hits = V->hits; vframe(t, 0);
+    int ok = V->hits != hits && V->last == p;
+    memcpy(vst, keep, sizeof keep); vm = km;
+    if (ok) b[p] |= BTN_A; else b[p] &= ~BTN_A;
+}
 static void vspot(int t, int pad, int *x, int *d) { // spike_spot() of a player on side t
     int back = t ? BTN_LEFT : BTN_RIGHT, front = t ? BTN_RIGHT : BTN_LEFT, far = pad & back ? 86 : pad & front ? 28 : 60;
     *x = (100 + (t ? -1 : 1) * far) * ONE; *d = (pad & BTN_UP ? 14 : pad & BTN_DOWN ? 88 - 14 : 44) * ONE;
 }
-// The server of a fresh game holds A, lets go when the marker is off pixels past the box (lag: buttons that late, the let-go that much later). Returns the frames held
+static int vjump_z(int age) { int z = 0, v = 600; for (int k = 0; k < age && (k == 0 || z > 0); k++) { v -= abs(v) < 130 ? 12 : 36; z += v; } return z; }
+// The server of a fresh game holds A, lets go when the marker is off pixels past the box (lag: buttons that late, the let-go that much later). Returns the frames held.
+// off 99: a tap (3 frames)
 static int vserve(int off, int pad, int lag) {
     uint16_t b[MAXP] = { 0 };
     vnone(40);
@@ -1017,10 +1033,17 @@ static int vserve(int off, int pad, int lag) {
     int sv = V->server, f = 0;
     b[sv] = BTN_A | pad; vframe(b, lag);
     assert(V->holding);
-    while (V->mark - lag * 192 < V->box + off * ONE && f < 200) { vframe(b, lag); f++; }
+    if (off == 99) { vframe(b, lag); vframe(b, lag); f = 2; }
+    else while (V->mark - lag * VMARKV < V->box + off * ONE && f < 200) { vframe(b, lag); f++; }
     b[sv] = pad; vframe(b, lag);
     return f;
 }
+// A rally made by hand: red v blue, the ball b on side on after touches touches, last touched by last
+static void vrally(int red, int blue, int on, int touches, int last, VBall b) {
+    vgame(red, blue, 1); vnone(5);
+    V->phase = V_RALLY; V->on = on; V->touches = touches; V->last = last; V->since = vm.tick - 100; V->star = -1; V->b = b;
+}
+static int vwhoosh(int p, int from) { int n = 0; for (int k = from; k != vm.next_noise; k = (k + 1) & 15) n += vm.noise[k].id == SFX_WHOOSH && vm.noise[k].who == p; return n; }
 static void volley_rules(const char *dir) {
     vd_ = NULL;
     for (int g = 0; g < game_count; g++) if (!strcmp(games[g]->name, "Snow Volleyball")) vd_ = games[g];
@@ -1028,13 +1051,15 @@ static void volley_rules(const char *dir) {
     const GameDef *d = vd_;
     assert(sizeof(VolleyHead) == (size_t)d->size && d->charge == 1);
     uint16_t b[MAXP];
-    // R1: the serve meter. In the box: a power serve, 72 frames. 5 px off: a good one (apex 66). 15 px off: a soft one, easy to take. Past the top: "Too slow!"
+    // R1: the serve. A tap: a plain serve. Held: in the box a power serve (60 frames), 5 px off a plain one (apex 62), 15 px off a soft one. Past the top: "Too slow!"
+    vgame(1, 1, 0); vserve(99, 0, 0);
+    assert(V->phase == V_RALLY && V->word == VW_SERVE && !V->fast && !V->served);
+    { int top = 0; while (V->phase == V_RALLY) { if (V->b.z > top) top = V->b.z; vnone(1); } assert(top >= (VGOODZ - 2) * ONE && top <= (VGOODZ + 4) * ONE); }
     vgame(1, 1, 0); vserve(0, 0, 0);
     assert(V->phase == V_RALLY && V->word == VW_ACE && V->fast == 2 && !V->served);
-    { int f = 1; while (V->phase == V_RALLY) { vnone(1); f++; } assert(f >= 70 && f <= 74); }
+    { int f = 1; while (V->phase == V_RALLY) { vnone(1); f++; } assert(f >= VSERVET - 2 && f <= VSERVET + 2); }
     vgame(1, 1, 0); vserve(5, 0, 0);
     assert(V->word == VW_SERVE && !V->fast && !V->served);
-    { int top = 0; while (V->phase == V_RALLY) { if (V->b.z > top) top = V->b.z; vnone(1); } assert(top >= 64 * ONE && top <= 68 * ONE); }
     vgame(1, 1, 0); vserve(-15, 0, 0);
     assert(V->word == VW_SERVE && !V->fast && V->served);
     vgame(1, 1, 0); vnone(40);
@@ -1044,20 +1069,21 @@ static void volley_rules(const char *dir) {
       vshot(dir, "vl-slow", sv);
       for (int f = 0; f < 30; f++) vframe(b, 0); assert(!V->holding); // still held: nothing
       vnone(1); b[sv] = BTN_A; vframe(b, 0); assert(V->holding); } // let go, then a new hold
-    printf("  ok: Volleyball's serve meter: let go in the box a power serve (72 frames), 5 px off a good one, 15 px off a soft one; held too long \"Too slow!\"\n");
+    printf("  ok: Volleyball's serve: a tap is a plain serve; held, let go in the box a power serve (60 frames), 5 px off a plain one, 15 px off a soft one; held too long \"Too slow!\"\n");
 
-    // R2: lag. The same let-go with lag 0 and 4 is the same serve
+    // R2: lag. The same let-go (and the same tap) with lag 0 and 4 is the same serve
     for (int off = -15; off <= 5; off += 5) { int q[2]; for (int k = 0; k < 2; k++) { vgame(1, 1, 0); vserve(off, 0, k * 4); q[k] = V->fast * 10 + V->served; } assert(q[0] == q[1]); }
-    printf("  ok: a let-go 4 frames late (m->lag 4) gives the same serve\n");
+    { int q[2]; for (int k = 0; k < 2; k++) { vgame(1, 1, 0); vserve(99, 0, k * 4); q[k] = V->fast * 10 + V->served + V->word * 100; } assert(q[0] == q[1]); }
+    printf("  ok: a let-go or a tap 4 frames late (m->lag 4) gives the same serve\n");
 
-    // R3: every serve goes over and lands inside, near its spot: 9 d-pads x 3 kinds x both sides x two places of the server
+    // R3: every serve goes over and lands inside, near its spot: 9 d-pads x 4 kinds (tap, power, plain, soft) x both sides x two places of the server
     { int worst = 0, n = 0;
-      for (int t = 0; t < 2; t++) for (int at = 0; at < 2; at++) for (int pad = 0; pad < 9; pad++) for (int off = 0; off >= -15; off = off ? off - 10 : -5) {
+      static const int offs[4] = { 99, 0, -5, -15 };
+      for (int t = 0; t < 2; t++) for (int at = 0; at < 2; at++) for (int pad = 0; pad < 9; pad++) for (int kind = 0; kind < 4; kind++) {
         int pd = (pad % 3 == 1 ? BTN_LEFT : pad % 3 == 2 ? BTN_RIGHT : 0) | (pad / 3 == 1 ? BTN_UP : pad / 3 == 2 ? BTN_DOWN : 0);
         vgame(2, 2, t); vnone(5); V->s[V->server].d = (44 + (at ? 18 : -18)) * ONE;
-        for (int p = 0; p < 4; p++) if (V->side[p] != t) V->s[p].x = V->s[p].d = 0; // nobody under it
-        for (int p = 0; p < 4; p++) if (V->side[p] != t) { V->s[p].x = (t ? 6 : 194) * ONE; V->s[p].d = (p & 1 ? 2 : 86) * ONE; }
-        vserve(off, pd, 0);
+        for (int p = 0; p < 4; p++) if (V->side[p] != t) { V->s[p].x = (t ? 6 : 194) * ONE; V->s[p].d = (p & 1 ? 2 : 86) * ONE; } // nobody under it
+        vserve(offs[kind], pd, 0);
         int soft = V->served, x, dd, mx, md;
         vspot(t, pd, &x, &dd); vspot(t, 0, &mx, &md);
         if (soft) { x = (x + mx) / 2; dd = (dd + md) / 2; }
@@ -1068,7 +1094,7 @@ static void volley_rules(const char *dir) {
         n++;
       }
       assert(worst <= 8 * ONE);
-      printf("  ok: %d serves (9 spots, power, good and soft, both sides, two places): all over the net and inside, at most %d px from their spot\n", n, (worst + ONE - 1) / ONE); }
+      printf("  ok: %d serves (9 spots, tap, power, plain and soft, both sides, two places): all over the net and inside, at most %d px from their spot\n", n, (worst + ONE - 1) / ONE); }
 
     // R4: A from the others does nothing; 10 s without buttons it waits. 0152 (fixer): after 20 s without a press from the server a CPU serves for them, like Ping Pong (IDLE_SERVE)
     vgame(2, 2, 0); { int time = V->time; vnone(600); assert(V->phase == V_SERVE && !V->holding && V->time == time - 600);
@@ -1086,183 +1112,269 @@ static void volley_rules(const char *dir) {
       assert(V->phase == V_RALLY && f > 1200); }
     printf("  ok: A from the others does nothing; 20 s without a press from the server: a CPU serves for them (also with A stuck down); .charge is set\n");
 
-    // R5 and R14: 3 v 3, everyone presses A every other frame and B every 10 frames, 50 rallies
-    { int touches = 0, rallies = 0, ups = 0, crossed = 0, thirds = 0;
+    // R5: 3 v 3, everyone runs under it, mashes A every other frame and B now and then, 50 rallies
+    { int touches = 0, rallies = 0, crossed = 0, thirds = 0, others = 0, blocks = 0;
       for (int k = 0; rallies < 50 && k < 40; k++) {
         vgame(3, 3, k & 1); vm.seed += k;
         int pending = -1, lk = -1, lx = 0, ld = 0; // after a 3rd touch: the side it must reach
         while (!vm.over && rallies < 50) {
             if (lk != V->hits * 1000 + V->rallies + V->phase * 100000) { lk = V->hits * 1000 + V->rallies + V->phase * 100000; if (V->phase == V_RALLY) vland(&lx, &ld); }
             for (int p = 0; p < 6; p++) { const VPlayer *u = &V->s[p]; int go = V->phase == V_RALLY && vside(lx) == V->side[p] ? (lx > u->x + 2 * ONE ? BTN_RIGHT : lx < u->x - 2 * ONE ? BTN_LEFT : 0) | (ld > u->d + 2 * ONE ? BTN_DOWN : ld < u->d - 2 * ONE ? BTN_UP : 0) : 0;
-                b[p] = go | ((vm.tick + p) % (k & 1 ? 90 : 10) == 0 ? BTN_B : (vm.tick + p) & 1 ? BTN_A : 0); } // everyone runs under it and mashes
+                b[p] = go | ((vm.tick + p) % (k & 1 ? 90 : 40) == 0 ? BTN_B : (vm.tick + p) & 1 ? BTN_A : 0); } // everyone runs under it and mashes
             if (V->phase == V_SERVE && V->holding && V->mark >= V->box) b[V->server] = 0;
-            int hits = V->hits, last = V->last, on = V->on, n = V->touches, vz = V->b.vz, since = V->since, up = V->up, r = V->rallies, phase = V->phase;
+            int hits = V->hits, last = V->last, on = V->on, n = V->touches, vz = V->b.vz, since = V->since, star = V->star, r = V->rallies, phase = V->phase;
             vframe(b, 0);
             if (V->rallies != r) { rallies++; if (pending >= 0) assert(vside(V->lx) == pending || V->word == VW_OUT); pending = -1; }
+            if (V->word == VW_NET && V->wt == vm.tick - 1) pending = -1; // the net threw it back: their side may play it again (over again)
             if (V->hits == hits || phase != V_RALLY) continue;
+            if (V->word == VW_BLOCK && V->wt == vm.tick - 1) { blocks++; pending = V->touches == 3 ? !V->on : -1; continue; } // a block: back over (a stuff), or a free 1st touch
             touches++;
             int t = V->side[V->last];
-            assert(vz - 12 <= 0);                                 // coming down
+            assert(vz - VG <= 0);                                 // coming down
             assert(vm.tick - 1 - since >= 12);                    // 12 frames since the last touch
             assert(!(V->last == last && on == t));                // never twice in a row on a team of three
             assert(V->touches <= 3 && (on != t || V->touches == n + 1 || V->touches == 3));
-            ups += V->last == up;
+            others += V->last != star;
             if (pending >= 0) { assert(t == pending); crossed++; pending = -1; }
-            if (V->touches == 3) { pending = !t; thirds++; assert(V->up < 0 || V->side[V->up] != t); }
+            if (V->touches == 3) { pending = !t; thirds++; }
         }
       }
-      assert(rallies >= 50 && ups * 100 >= touches * 98);
-      printf("  ok: mashing A and B in 3 v 3 (%d touches in 50 rallies): never while it goes up, never 12 frames apart, never twice in a row, at most 3 a side, %d of %d by who was up the frame before, every 3rd touch went over (%d were played on the other side, %d of the rest came down there)\n", touches, ups, touches, crossed, thirds - crossed); }
+      assert(rallies >= 50);
+      printf("  ok: mashing A and B in 3 v 3 (%d touches in 50 rallies, %d blocks): never while it goes up, never 12 frames apart, never twice in a row, at most 3 a side, %d by someone who wasn't the star, every 3rd touch went over (%d played on the other side, %d of the rest came down there)\n", touches, blocks, others, crossed, thirds - crossed); }
 
-    // R6, R7: only up touches; up doesn't flicker; up moves to someone 10 px nearer; up leaves: a new one at once
-    { vgame(2, 2, 1); vnone(5);
-      V->phase = V_RALLY; V->on = 1; V->touches = 3; V->last = 2; V->since = vm.tick - 100; V->up = -1;
-      V->b = (VBall){ 40 * ONE, 44 * ONE, 60 * ONE, 0, 0, 0 };
-      V->s[0].x = 40 * ONE; V->s[0].d = 44 * ONE; V->s[1].x = 40 * ONE; V->s[1].d = 51 * ONE; // seat 0 right under it, seat 1 7 px off (by depth x4/3: 9)
-      vnone(1); assert(V->up == 0);
-      V->s[0].d = 37 * ONE; vnone(1); assert(V->up == 0); // the same distance as seat 1: stays
-      V->up = 1; vnone(1); assert(V->up == 1);            // and the other way round: whoever was up stays
-      memset(b, 0, sizeof b); b[0] = BTN_A;
-      for (int f = 0; f < 60 && V->phase == V_RALLY && V->hits == 0; f++) { vframe(b, 0); b[0] ^= BTN_A; }
-      assert(V->hits == 1 && V->last == 1 || V->hits == 0); // seat 0 (not up) never touched it; seat 1 (up, no A) didn't either
-      assert(V->hits == 0);
-      vgame(2, 2, 1); vnone(5);
-      V->phase = V_RALLY; V->on = 1; V->touches = 3; V->last = 2; V->since = vm.tick - 100; V->up = -1;
-      V->b = (VBall){ 40 * ONE, 44 * ONE, 60 * ONE, 0, 0, 0 };
+    // R6: who touches. Anyone of the side, not only the star; never who touched it last; never going up; two at once: the nearest hands, then the lower seat
+    { vrally(2, 2, 1, 3, 2, (VBall){ 40 * ONE, 44 * ONE, 40 * ONE, 0, 0, 0 });
+      V->s[0].x = 40 * ONE; V->s[0].d = 44 * ONE; V->s[1].x = 46 * ONE; V->s[1].d = 50 * ONE; // seat 0 right under it (the star), seat 1 a step off
+      memset(b, 0, sizeof b);
+      for (int f = 0; f < 60 && !V->hits; f++) { b[1] = 0; vperfect(b, 1); vframe(b, 0); assert(V->star == 0 || V->hits); }
+      assert(V->hits == 1 && V->last == 1);
+      // who touched it last can't, however well they swing: it falls by them
+      vrally(2, 2, 0, 1, 1, (VBall){ 40 * ONE, 44 * ONE, 40 * ONE, 0, 0, 0 });
+      V->s[1].x = 40 * ONE; V->s[1].d = 44 * ONE; V->s[0].x = 10 * ONE; V->s[0].d = 10 * ONE;
+      memset(b, 0, sizeof b);
+      for (int f = 0; f < 80 && V->phase == V_RALLY; f++) { b[1] = f % 3 ? 0 : BTN_A; vframe(b, 0); }
+      assert(V->phase == V_POINT && V->hits == 0 && V->winner == 1);
+      // going up: the ball rises through seat 0's hands while they swing: the touch comes only once it comes down
+      vrally(1, 1, 1, 3, 1, (VBall){ 40 * ONE, 44 * ONE, 6 * ONE, 0, 0, 2 * ONE });
+      V->s[0].x = 40 * ONE; V->s[0].d = 44 * ONE;
+      memset(b, 0, sizeof b);
+      { int vz = 0; for (int f = 0; f < 120 && !V->hits && V->phase == V_RALLY; f++) { b[0] = f % 2 ? 0 : BTN_A; vz = V->b.vz; vframe(b, 0); }
+        assert(V->hits == 1 && vz - VG <= 0); }
+      // two swing on the same frame: as near (mirror places): the lower seat; seat 1 2 px nearer: seat 1
+      for (int k = 0; k < 2; k++) {
+          vrally(2, 2, 1, 3, 2, (VBall){ 40 * ONE, 44 * ONE, 21 * ONE, 0, 0, 0 });
+          V->s[0].x = 40 * ONE; V->s[0].d = 38 * ONE; V->s[1].x = 40 * ONE; V->s[1].d = (k ? 48 : 50) * ONE;
+          memset(b, 0, sizeof b); b[0] = b[1] = BTN_A; vframe(b, 0);
+          assert(V->hits == 1 && V->last == k); }
+      // the star: hysteresis. Right under it, 7 px off: seat 0; as near: stays; 13 px nearer: takes over; the star leaves: someone else
+      vrally(2, 2, 1, 3, 2, (VBall){ 40 * ONE, 44 * ONE, 60 * ONE, 0, 0, 0 });
+      V->s[0].x = 40 * ONE; V->s[0].d = 44 * ONE; V->s[1].x = 40 * ONE; V->s[1].d = 51 * ONE;
+      vnone(1); assert(V->star == 0);
+      V->s[0].d = 37 * ONE; vnone(1); assert(V->star == 0);
+      V->star = 1; vnone(1); assert(V->star == 1);
+      vrally(2, 2, 1, 3, 2, (VBall){ 40 * ONE, 44 * ONE, 60 * ONE, 0, 0, 0 });
       V->s[0].x = 40 * ONE; V->s[0].d = 40 * ONE; V->s[1].x = 40 * ONE; V->s[1].d = 48 * ONE;
-      int changes = 0, was; vnone(1); was = V->up;
-      for (int f = 0; f < 60; f++) { vnone(1); changes += V->up != was; was = V->up; V->b.z = 60 * ONE; V->b.vz = 0; }
+      int changes = 0, was; vnone(1); was = V->star;
+      for (int f = 0; f < 60; f++) { vnone(1); changes += V->star != was; was = V->star; V->b.z = 60 * ONE; V->b.vz = 0; }
       assert(changes <= 1);
-      int other = !V->up; V->s[other].d = 44 * ONE; V->s[V->up].d = 62 * ONE; vnone(1); assert(V->up == other); // 13 px nearer: takes over
-      V->b.z = 60 * ONE; V->b.vz = 0; vm.here[V->up] = 0; vnone(1); assert(V->up == !other && vm.here[V->up]); vm.here[other] = 1;
-      // only up: seat 1 up and ready, seat 0 on the spot pressing A
-      vgame(2, 2, 1); vnone(5);
-      V->phase = V_RALLY; V->on = 1; V->touches = 3; V->last = 2; V->since = vm.tick - 100; V->up = 1;
-      V->b = (VBall){ 40 * ONE, 44 * ONE, 40 * ONE, 0, 0, 0 };
-      V->s[0].x = 40 * ONE; V->s[0].d = 44 * ONE; V->s[1].x = 40 * ONE; V->s[1].d = 50 * ONE;
-      memset(b, 0, sizeof b); b[0] = BTN_A; vframe(b, 0); b[0] = 0; vframe(b, 0); b[0] = BTN_A; vframe(b, 0);
-      assert(V->up == 1 && V->s[0].armed > 0); vshot(dir, "vl-friend", 0); // 0152 (fixer): seat 0's line says whose ball it is ("... plays this one")
-      while (V->phase == V_RALLY && !V->hits) { b[1] = BTN_A; vframe(b, 0); }
-      assert(V->hits == 1 && V->last == 1); }
-    printf("  ok: only who is up touches (a friend on the spot pressing A doesn't); up stays when two stand as near, moves to someone 10 px nearer, and is someone else the frame up leaves\n");
+      int other = !V->star; V->s[other].d = 44 * ONE; V->s[V->star].d = 62 * ONE; vnone(1); assert(V->star == other);
+      V->b.z = 60 * ONE; V->b.vz = 0; vm.here[V->star] = 0; vnone(1); assert(V->star == !other && vm.here[V->star]); vm.here[other] = 1; }
+    printf("  ok: anyone of the side touches (not only the star); who touched it last can't; never while it goes up; two swinging at once: the nearer hands, as near the lower seat; the star stays when two stand as near, moves to someone 10 px nearer\n");
 
-    // R8: no spike on the 1st touch: up jumps into an over by the net: a bump that stays on their side
-    { int ok = 0;
+    // R7: the swing. A at once: a swing of 11 frames, with a sound, also when it misses; too early it misses; a press during the swing or its rest starts nothing
+    { vrally(1, 1, 1, 3, 1, (VBall){ 40 * ONE, 44 * ONE, 70 * ONE, 0, 0, 0 });
+      V->s[0].x = 40 * ONE; V->s[0].d = 44 * ONE;
+      memset(b, 0, sizeof b);
+      int from = vm.next_noise; b[0] = BTN_A; vframe(b, 0); assert(V->s[0].swing == VSWING + VREST && vwhoosh(0, from) == 1);
+      for (int f = 1; f < VSWING + VREST; f++) { b[0] = f & 1 ? 0 : BTN_A; from = vm.next_noise; vframe(b, 0); assert(vwhoosh(0, from) == 0); } // during the swing and its rest: nothing new
+      assert(V->s[0].swing < 0); // but an A in the rest waits for it (0152 fixer, round 2): a swing the frame the rest is over
+      b[0] = 0; from = vm.next_noise; vframe(b, 0); assert(V->s[0].swing == VSWING + VREST && vwhoosh(0, from) == 1);
+      while (V->s[0].swing) vnone(1);
+      assert(!V->hits); // too early: the swings were over before the ball came down
+      while (!V->hits && V->phase == V_RALLY) { vperfect(b, 0); from = vm.next_noise; vframe(b, 0); }
+      assert(V->hits == 1 && V->word == VW_BUMP && vwhoosh(0, from) == 1); }
+    { vrally(1, 1, 1, 3, 1, (VBall){ 40 * ONE, 44 * ONE, 90 * ONE, 0, 0, 0 }); // an A only during the swing itself: nothing waits
+      memset(b, 0, sizeof b); b[0] = BTN_A; vframe(b, 0); b[0] = 0; vnone(4); b[0] = BTN_A; vframe(b, 0); b[0] = 0;
+      int from = vm.next_noise; for (int f = 0; f < 20; f++) vframe(b, 0); assert(vwhoosh(0, from) == 0 && V->s[0].swing == 0); }
+    printf("  ok: A swings at once (12 frames and 5 of rest, a sound every swing, also a miss); an A in the rest swings as soon as it is over; one during the swing waits for nothing; a swing too early misses; one in time passes\n");
+
+    // R8: where touches go. The 1st up to the nearest friend (about 1 s), the 2nd on the snow a high set by the net, the 3rd on the snow plain over to the d-pad's spot
+    { vrally(3, 3, 1, 3, 3, (VBall){ 40 * ONE, 44 * ONE, 40 * ONE, 0, 0, 0 });
+      V->s[0].x = 40 * ONE; V->s[0].d = 44 * ONE; V->s[1].x = 30 * ONE; V->s[1].d = 70 * ONE; V->s[2].x = 80 * ONE; V->s[2].d = 20 * ONE;
+      memset(b, 0, sizeof b);
+      while (!V->hits && V->phase == V_RALLY) { vperfect(b, 0); vframe(b, 0); }
+      assert(V->hits == 1 && V->last == 0 && V->word == VW_BUMP);
+      int x, dd, f = vland(&x, &dd); assert(abs(x - 30 * ONE) <= 3 * ONE && abs(dd - 70 * ONE) <= 3 * ONE);
+      int air = 0; while (V->phase == V_RALLY && !(V->b.vz < 0 && V->b.z <= 14 * ONE)) { vnone(1); air++; } // to hand height
+      assert(air >= 48 && air <= 66);
+      printf("  ok: the 1st touch goes up to the nearest friend (lands within 3 px of them), %d frames to their hands (%d to the snow)\n", air, f);
+      vrally(3, 3, 0, 1, 1, (VBall){ 40 * ONE, 44 * ONE, 40 * ONE, 0, 0, 0 });
+      V->s[0].x = 40 * ONE; V->s[0].d = 44 * ONE; V->s[1].x = 30 * ONE; V->s[1].d = 70 * ONE; V->s[2].x = 80 * ONE; V->s[2].d = 20 * ONE;
+      while (!V->hits && V->phase == V_RALLY) { vperfect(b, 0); vframe(b, 0); }
+      assert(V->word == VW_SET && V->touches == 2);
+      vland(&x, &dd); assert(abs(x - 84 * ONE) <= 3 * ONE && abs(dd - 20 * ONE) <= 3 * ONE);
+      { int top = 0; vsave(); while (V->phase == V_RALLY) { if (V->b.z > top) top = V->b.z; vnone(1); } vload(); assert(top >= (VSETZ - 2) * ONE); }
+      vrally(3, 3, 0, 2, 1, (VBall){ 40 * ONE, 44 * ONE, 40 * ONE, 0, 0, 0 });
+      V->s[0].x = 40 * ONE; V->s[0].d = 44 * ONE;
+      while (!V->hits && V->phase == V_RALLY) { uint16_t c[MAXP] = { BTN_RIGHT | BTN_UP }; vperfect(c, 0); b[0] = c[0] & BTN_A ? c[0] : 0; vframe(b, 0); }
+      assert(V->word == VW_OVER && V->touches == 3);
+      { int sx, sd; vland(&x, &dd); vspot(0, BTN_RIGHT | BTN_UP, &sx, &sd); assert(abs(x - sx) <= 4 * ONE && abs(dd - sd) <= 4 * ONE); }
+      // a 1st touch from a jump by the net: a plain bump that stays on their side, and "No spike on the 1st hit"
+      int ok = 0;
       for (int wait = 0; wait < 40 && !ok; wait++) {
-        vgame(1, 1, 1); vnone(5);
-        V->phase = V_RALLY; V->on = 1; V->touches = 3; V->last = 1; V->since = vm.tick - 100; V->up = -1;
-        V->b = (VBall){ 80 * ONE, 44 * ONE, 60 * ONE, 0, 0, 0 };
-        V->s[0].x = 80 * ONE; V->s[0].d = 44 * ONE;
-        vnone(wait); memset(b, 0, sizeof b); b[0] = BTN_B; vframe(b, 0); b[0] = 0;
-        for (int f = 0; f < 50 && V->phase == V_RALLY && !V->hits; f++) vframe(b, 0);
-        if (V->hits && V->s[0].jump) {
-            assert(V->word == VW_BUMP && V->touches == 1 && V->on == 0 && V->hint[0] == VH_FIRST);
-            int x, dd; vland(&x, &dd); assert(!vside(x)); ok = 1;
-            vnone(2); vshot(dir, "vl-first", 0);
-        }
+          vrally(1, 1, 1, 3, 1, (VBall){ 80 * ONE, 44 * ONE, 60 * ONE, 0, 0, 0 });
+          V->s[0].x = 80 * ONE; V->s[0].d = 44 * ONE;
+          vnone(wait); memset(b, 0, sizeof b); b[0] = BTN_B; vframe(b, 0); b[0] = 0;
+          for (int f = 0; f < 50 && V->phase == V_RALLY && !V->hits; f++) { b[0] = 0; if (V->s[0].jump) vperfect(b, 0); vframe(b, 0); }
+          if (V->hits && V->s[0].jump) {
+              assert(V->word == VW_BUMP && V->touches == 1 && V->on == 0 && V->hint[0] == VH_FIRST);
+              vland(&x, &dd); assert(!vside(x)); ok = 1;
+              vnone(2); vshot(dir, "vl-first", 0);
+          }
       }
       assert(ok); }
-    printf("  ok: a jump into the 1st touch by the net is a bump that stays on your side, and your line says \"No spike on the 1st hit\"\n");
+    printf("  ok: the 2nd touch on the snow is a high set 16 px from the net in front of the friend nearest it; the 3rd a plain ball over to the d-pad's spot; a jump on the 1st touch is a bump (\"No spike on the 1st hit\")\n");
 
-    // R9, R12, R13: a team of one bumps, sets and spikes alone. B at the top of the set (where it glows): Smash; 8 frames off: no Smash
-    { static _Alignas(8) uint8_t keep[GAME_BYTES]; Match km; int words[25], bumps = 0;
-      vgame(1, 1, 1); vnone(5);
-      V->phase = V_RALLY; V->on = 1; V->touches = 3; V->last = 1; V->since = vm.tick - 100; V->up = -1;
-      V->b = (VBall){ 50 * ONE, 44 * ONE, 40 * ONE, 0, 0, 0 };
+    // R9: the crosshair. B: it starts across the net from you; the d-pad slides it 3 px a frame (diagonal 2.1), it stays on their court; everyone sees it
+    { vrally(1, 1, 0, 1, 0, (VBall){ 70 * ONE, 44 * ONE, 90 * ONE, 0, 0, 0 });
+      V->s[0].x = 85 * ONE; V->s[0].d = 30 * ONE;
+      memset(b, 0, sizeof b); b[0] = BTN_B; vframe(b, 0);
+      assert(V->s[0].jump && V->s[0].ax == 150 * ONE && V->s[0].ad == 30 * ONE);
+      for (int f = 0; f < 10; f++) { b[0] = BTN_RIGHT; vframe(b, 0); }
+      assert(V->s[0].ax == 180 * ONE && V->s[0].ad == 30 * ONE);
+      for (int f = 0; f < 10; f++) { b[0] = BTN_LEFT | BTN_DOWN; vframe(b, 0); }
+      assert(V->s[0].ax == 180 * ONE - 10 * (768 * 181 / 256) && V->s[0].ad == 30 * ONE + 10 * (768 * 181 / 256));
+      vshot(dir, "vl-crosshair", 0); vshot(dir, "vl-crosshair-other", 1);
+      for (int f = 0; f < 6 && V->s[0].jump; f++) { b[0] = BTN_LEFT | BTN_UP; vframe(b, 0); }
+      for (int f = 0; f < 40 && V->s[0].jump; f++) { b[0] = BTN_RIGHT | BTN_UP; vframe(b, 0); }
+      assert(V->s[0].ax <= 194 * ONE && V->s[0].ad >= 6 * ONE); }
+    printf("  ok: the crosshair starts across the net from you, slides 3 px a frame with the d-pad (diagonal 2.1), and stays on the other court\n");
+
+    // R10: spikes. Alone (1 v 1): bump, set and spike; B timed so the hands meet the set at the top of the jump: Smash!, else a Spike, to the crosshair
+    { static _Alignas(8) uint8_t keep[GAME_BYTES]; Match km; int words[25], bumps = 0, worst = 0;
+      vrally(1, 1, 1, 3, 1, (VBall){ 50 * ONE, 44 * ONE, 40 * ONE, 0, 0, 0 });
       V->s[0].x = 50 * ONE; V->s[0].d = 44 * ONE;
       memset(b, 0, sizeof b);
-      for (int k = 0; k < 2; k++) { // the bump, then the set: run under it, A when it comes
+      for (int k = 0; k < 2; k++) { // the bump, then the set: run under it, A in time
           int hits = V->hits, x = 0, dd = 0, at = -1;
           while (V->phase == V_RALLY && V->hits == hits) {
               if (at != V->hits) { vland(&x, &dd); at = V->hits; }
-              b[0] = (x > V->s[0].x + 2 * ONE ? BTN_RIGHT : x < V->s[0].x - 2 * ONE ? BTN_LEFT : 0) | (dd > V->s[0].d + 2 * ONE ? BTN_DOWN : dd < V->s[0].d - 2 * ONE ? BTN_UP : 0) | (vm.tick & 1 ? BTN_A : 0); vframe(b, 0); }
-          if (k == 0) { vland(&x, &dd); assert(V->word == VW_BUMP && V->up == 0 && abs(x - 74 * ONE) <= 3 * ONE); bumps++; } // in front of them, 26 px from the net, still up
+              b[0] = (x > V->s[0].x + 2 * ONE ? BTN_RIGHT : x < V->s[0].x - 2 * ONE ? BTN_LEFT : 0) | (dd > V->s[0].d + 2 * ONE ? BTN_DOWN : dd < V->s[0].d - 2 * ONE ? BTN_UP : 0);
+              vperfect(b, 0); vframe(b, 0); }
+          if (k == 0) { vland(&x, &dd); assert(V->word == VW_BUMP && abs(x - 74 * ONE) <= 3 * ONE); bumps++; } // alone: in front of them, 26 px from the net
       }
-      assert(V->word == VW_SET && V->up == 0 && V->touches == 2);
+      assert(V->word == VW_SET && V->touches == 2);
       int x, dd; vland(&x, &dd); // stand right under where it comes down
-      while (V->b.vz > 16 * 12) { b[0] = (x > V->s[0].x + ONE ? BTN_RIGHT : x < V->s[0].x - ONE ? BTN_LEFT : 0) | (dd > V->s[0].d + ONE ? BTN_DOWN : dd < V->s[0].d - ONE ? BTN_UP : 0); vframe(b, 0); }
+      while (V->b.vz > 16 * VG) { b[0] = (x > V->s[0].x + ONE ? BTN_RIGHT : x < V->s[0].x - ONE ? BTN_LEFT : 0) | (dd > V->s[0].d + ONE ? BTN_DOWN : dd < V->s[0].d - ONE ? BTN_UP : 0); vframe(b, 0); }
       b[0] = 0; vframe(b, 0);
       km = vm; memcpy(keep, vst, sizeof keep); // 15 frames before the top
       for (int shift = -12; shift <= 12; shift++) {
           vm = km; memcpy(vst, keep, sizeof keep); b[0] = 0;
           for (int f = 0; f < 15 + shift; f++) vframe(b, 0);
-          if (!shift) { assert(V->b.vz <= 0 && V->b.vz > -12); if (dir) vshot(dir, "vl-glow", 0); }
-          b[0] = BTN_B | BTN_RIGHT; vframe(b, 0); b[0] = BTN_RIGHT;
-          int hits = V->hits;
-          for (int f = 0; f < 50 && V->phase == V_RALLY && V->hits == hits; f++) vframe(b, 0);
+          if (!shift && dir) vshot(dir, "vl-glow", 0);
+          b[0] = BTN_B; vframe(b, 0);
+          int hits = V->hits, ax = 0, ad = 0;
+          for (int f = 0; f < 50 && V->phase == V_RALLY && V->hits == hits; f++) { b[0] = BTN_DOWN; ax = V->s[0].ax; ad = V->s[0].ad; vperfect(b, 0); vframe(b, 0); }
           words[shift + 12] = V->hits != hits ? V->word : 0;
-          if (V->word == VW_SMASH && !shift && dir) { vnone(3); vshot(dir, "vl-smash", 0); vshot(dir, "vl-smash-other", 1); }
-          if (words[shift + 12] == VW_SMASH || words[shift + 12] == VW_SPIKE) { int lx, ld; vland(&lx, &ld); assert(vside(lx) && V->up == 1 && V->touches == 3); }
+          if (V->word == VW_SMASH && dir) { static int shot; if (!shot++) { vnone(3); vshot(dir, "vl-smash", 0); vshot(dir, "vl-smash-other", 1); } }
+          if (words[shift + 12] == VW_SMASH || words[shift + 12] == VW_SPIKE) { int lx, ld; vland(&lx, &ld); assert(vside(lx) && V->touches == 3);
+              int e = abs(lx - ax) > abs(ld - ad) ? abs(lx - ax) : abs(ld - ad); if (e > worst) worst = e; }
       }
-      assert(words[12] == VW_SMASH && bumps == 1);
-      for (int k = 0; k < 25; k++) if (abs(k - 12) >= 8) assert(words[k] != VW_SMASH);
-      printf("  ok: alone (1 v 1): bump, set and spike; the bump comes down 26 px from the net in front of you; B as the set tops out (it glows): Smash!, 8 or more frames off: no Smash ("); 
-      for (int k = 0; k < 25; k++) printf("%c", words[k] == VW_SMASH ? 'S' : words[k] == VW_SPIKE ? 's' : words[k] ? 'o' : '.'); printf(" from 12 early to 12 late)\n"); }
-    // R9: a spike on the 2nd touch: 2 v 2, B at the top of the bump that comes down 26 px from the net
-    { vgame(2, 2, 1); vnone(5);
-      V->phase = V_RALLY; V->on = 1; V->touches = 3; V->last = 2; V->since = vm.tick - 100; V->up = -1;
-      V->b = (VBall){ 40 * ONE, 60 * ONE, 40 * ONE, 0, 0, 0 };
-      V->s[0].x = 40 * ONE; V->s[0].d = 60 * ONE; V->s[1].x = 75 * ONE; V->s[1].d = 30 * ONE;
+      int first = -1, lastS = -1, spikes = 0;
+      for (int k = 0; k < 25; k++) { if (words[k] == VW_SMASH) { if (first < 0) first = k; lastS = k; } spikes += words[k] == VW_SPIKE; }
+      assert(bumps == 1 && first >= 0 && lastS - first <= 8 && spikes >= 4 && worst <= 4 * ONE);
+      for (int k = first; k <= lastS; k++) assert(words[k] == VW_SMASH);
+      printf("  ok: alone (1 v 1): bump, set and spike; B so the hands meet the set at the top of the jump: Smash!, else a Spike (");
+      for (int k = 0; k < 25; k++) printf("%c", words[k] == VW_SMASH ? 'S' : words[k] == VW_SPIKE ? 's' : words[k] ? 'o' : '.'); printf(" from 12 early to 12 late), on the crosshair within %d px\n", (worst + ONE - 1) / ONE); }
+    // a spike on the 2nd touch, 2 v 2: seat 0 passes to seat 1 by the net, who jumps into it, slides the crosshair and spikes
+    { vrally(2, 2, 1, 3, 2, (VBall){ 40 * ONE, 44 * ONE, 40 * ONE, 0, 0, 0 });
+      V->s[0].x = 40 * ONE; V->s[0].d = 44 * ONE; V->s[1].x = 82 * ONE; V->s[1].d = 30 * ONE;
       memset(b, 0, sizeof b);
-      while (V->phase == V_RALLY && !V->hits) { b[0] = vm.tick & 1 ? BTN_A : 0; vframe(b, 0); }
-      assert(V->word == VW_BUMP && V->up == 1);
-      int x, dd; vland(&x, &dd); assert(abs(x - 74 * ONE) <= 3 * ONE);
-      b[0] = 0;
-      while (V->b.vz > 0) { b[1] = (x > V->s[1].x + ONE ? BTN_RIGHT : x < V->s[1].x - ONE ? BTN_LEFT : 0) | (dd > V->s[1].d + ONE ? BTN_DOWN : dd < V->s[1].d - ONE ? BTN_UP : 0); vframe(b, 0); }
-      b[1] = BTN_B; vframe(b, 0); b[1] = 0;
-      for (int f = 0; f < 50 && V->hits == 1; f++) vframe(b, 0);
-      assert(V->hits == 2 && (V->word == VW_SMASH || V->word == VW_SPIKE) && V->up >= 2);
-      int lx, ld; vland(&lx, &ld); assert(vside(lx)); }
-    printf("  ok: 2 v 2: a jump at the top of the bump spikes it on the 2nd touch, over the net; the other side is up\n");
+      while (V->phase == V_RALLY && !V->hits) { vperfect(b, 0); vframe(b, 0); }
+      assert(V->word == VW_BUMP && V->hits == 1); b[0] = 0;
+      static _Alignas(8) uint8_t keep[GAME_BYTES]; Match km = vm; memcpy(keep, vst, sizeof keep); int ok = 0;
+      for (int wait = 0; wait < 60 && !ok; wait++) {
+          vm = km; memcpy(vst, keep, sizeof keep);
+          memset(b, 0, sizeof b); vnone(wait); b[1] = BTN_B; vframe(b, 0);
+          int ax = 0, ad = 0;
+          for (int f = 0; f < 50 && V->hits == 1 && V->phase == V_RALLY; f++) { b[1] = BTN_RIGHT | BTN_DOWN; ax = V->s[1].ax; ad = V->s[1].ad; vperfect(b, 1); vframe(b, 0); }
+          if (V->hits == 2 && (V->word == VW_SMASH || V->word == VW_SPIKE)) { int lx, ld; vland(&lx, &ld); assert(vside(lx) && abs(lx - ax) <= 4 * ONE && abs(ld - ad) <= 4 * ONE && ax > 150 * ONE); ok = 1; }
+      }
+      assert(ok); }
+    printf("  ok: 2 v 2: the pass goes to the friend by the net, who jumps, slides the crosshair and spikes it on the 2nd touch onto the crosshair\n");
 
-    // R10, R11: air touches by hand-made positions: far from the net or with the ball low no spike; speeds of a Smash and a Spike
-    { int age_top = 22, age_up = 10; double sm_lo = 9, sm_hi = 0, sp_lo = 9, sp_hi = 0; int worst = 0;
-      for (int kind = 0; kind < 4; kind++) for (int pad = 0; pad < 3; pad++) for (int dp = 0; dp < 3; dp++) {
-        vgame(1, 1, 1); vnone(5);
-        int t = 0, from = kind == 2 ? 50 : 30, pd = (pad == 1 ? BTN_RIGHT : pad == 2 ? BTN_LEFT : 0) | (dp == 1 ? BTN_UP : dp == 2 ? BTN_DOWN : 0);
-        V->phase = V_RALLY; V->on = t; V->touches = kind == 3 ? 1 : 2; V->last = 0; V->since = vm.tick - 100; V->up = 0;
-        if (kind != 3) V->touches = 2; else V->touches = 1;
-        V->s[0].x = (100 - from) * ONE; V->s[0].d = 44 * ONE; V->s[0].vx = V->s[0].vd = 0;
-        V->s[0].jump = kind == 1 ? age_up : kind == 3 ? 4 : age_top;
-        { int z = 0, v = 600; for (int k = 0; k < V->s[0].jump; k++) { v -= abs(v) < 130 ? 12 : 36; z += v; } V->s[0].z = z; }
+    // R11: spikes by hand-made places: far from the net an over, the ball low a set, a 1st touch a bump; how fast a Smash and a Spike fly (not capped, not slowed by the net)
+    { int age_top = 22, age_up = 8; double sm_lo = 9, sm_hi = 0, sp_lo = 9, sp_hi = 0;
+      for (int kind = 0; kind < 5; kind++) for (int pad = 0; pad < 3; pad++) for (int dp = 0; dp < 3; dp++) {
+        int from = kind == 2 ? 50 : 30;
+        vrally(1, 1, kind == 4, kind == 4 ? 3 : kind == 3 ? 1 : 2, 1, (VBall){ 0 });
+        V->s[0].x = (100 - from) * ONE; V->s[0].d = 44 * ONE;
+        V->s[0].jump = kind == 1 ? age_up : kind == 3 ? 4 : age_top; V->s[0].z = vjump_z(V->s[0].jump); V->s[0].swing = VSWING + VREST;
+        int sx, sd; vspot(0, (pad == 1 ? BTN_RIGHT : pad == 2 ? BTN_LEFT : 0) | (dp == 1 ? BTN_UP : dp == 2 ? BTN_DOWN : 0), &sx, &sd);
+        V->s[0].ax = sx; V->s[0].ad = sd;
         V->b = (VBall){ V->s[0].x + 3 * ONE, 44 * ONE, V->s[0].z + (kind == 3 ? 14 : 24) * ONE, 0, 0, 0 };
-        if (kind == 3) V->b.z = 25 * ONE + 0; // under 30 px
-        V->last = 0; V->on = 0;
-        memset(b, 0, sizeof b); b[0] = pd; vframe(b, 0);
+        if (kind == 3) V->b.z = 25 * ONE; // under 30 px
+        vnone(1);
         assert(V->hits == 1);
-        if (kind == 2) { assert(V->word == VW_OVER); continue; }      // 50 px from the net: an over
-        if (kind == 3) { assert(V->word == VW_SET); continue; }       // the ball under 30 px: a set
+        if (kind == 2) { assert(V->word == VW_OVER); continue; }
+        if (kind == 3) { assert(V->word == VW_SET); continue; }
+        if (kind == 4) { assert(V->word == VW_BUMP); continue; }
         assert(V->word == (kind == 0 ? VW_SMASH : VW_SPIKE));
         int x0 = V->b.x, d0 = V->b.d, f = 0;
         while (V->phase == V_RALLY && f < 200) { vnone(1); f++; }
-        int sx, sd; vspot(t, pd, &sx, &sd);
-        int ex = abs(V->lx - sx), ed = abs(V->ld - sd); if (ex > worst) worst = ex; if (ed > worst) worst = ed;
+        assert(abs(V->lx - sx) <= 4 * ONE && abs(V->ld - sd) <= 4 * ONE);
         double dx = (V->lx - x0) / 256.0, dd = (V->ld - d0) / 256.0 * 4 / 3, v = sqrt(dx * dx + dd * dd) / f;
-        int want = (int)(sqrt(dx * dx + dd * dd) * 256 / (kind == 0 ? 640 : 448)), clamped = kind == 0 ? want <= 28 || want >= 48 : want <= 36 || want >= 64; // fire() may slow it to clear the net
+        int want = (int)(sqrt(dx * dx + dd * dd) * 256 / (kind == 0 ? 896 : 768)), clamped = kind == 0 ? want <= 12 || want >= 40 : want <= 14 || want >= 44;
         if (f > want + 1) clamped = 1;
         if (!clamped) { if (kind == 0) { if (v < sm_lo) sm_lo = v; if (v > sm_hi) sm_hi = v; } else { if (v < sp_lo) sp_lo = v; if (v > sp_hi) sp_hi = v; } }
       }
-      assert(worst <= 6 * ONE && sm_lo >= 2.35 && sm_hi <= 2.65 && sp_lo >= 1.6 && sp_hi <= 1.9);
-      printf("  ok: in the air 50 px from the net an over, the ball under 30 px a set; a Smash flies %.2f to %.2f px a frame, a Spike %.2f to %.2f (where the 28-48 or 36-64 frames don't cap it and the net doesn't slow it), within %d px of the d-pad's spot\n", sm_lo, sm_hi, sp_lo, sp_hi, worst / ONE); }
+      assert(sm_lo >= 3.3 && sm_hi <= 3.7 && sp_lo >= 2.8 && sp_hi <= 3.2);
+      printf("  ok: in the air 50 px from the net an over, the ball under 30 px a set, a 1st touch a bump; a Smash flies %.2f to %.2f px a frame, a Spike %.2f to %.2f (running: 1.76), onto the crosshair\n", sm_lo, sm_hi, sp_lo, sp_hi); }
 
-    // R2 (B): a jump that arrives 4 frames late meets the ball as one pressed 4 frames earlier
+    // R12: blocks. A spike crossing the net at a jumping blocker's hands: in the middle it drops back on the spiker's side; off the middle it pops up as a free 1st
+    // touch on the blocker's side (the blocker may take it); on the snow or away from the net: no block
+    for (int k = 0; k < 4; k++) {
+        vrally(1, 1, 0, 3, 0, (VBall){ 97 * ONE, 44 * ONE, 36 * ONE, 3 * ONE, 0, -ONE });
+        V->fast = 1; V->flying = 1;
+        V->s[1].x = (k == 3 ? 130 : 110) * ONE; V->s[1].d = (k == 1 ? 50 : 44) * ONE; V->s[1].jump = k == 2 ? 0 : 6; V->s[1].z = k == 2 ? 0 : vjump_z(7);
+        V->s[0].x = 40 * ONE; V->s[0].d = 80 * ONE;
+        vnone(2);
+        if (k >= 2) { assert(V->word != VW_BLOCK && V->hits == 0); continue; }
+        assert(V->word == VW_BLOCK && V->wp == 1 && V->on == 1 && !V->fast);
+        int x, dd; vland(&x, &dd);
+        if (k == 0) { assert(!vside(x) && V->touches == 3 && V->last == 1 && V->b.vx < 0); vshot(dir, "vl-block", 0); while (V->phase == V_RALLY) vnone(1); assert(V->winner == 1); }
+        else { assert(vside(x) && V->touches == 0 && V->last == -1); memset(b, 0, sizeof b);
+            while (V->phase == V_RALLY && V->hits == 1) { b[1] = (x > V->s[1].x + 2 * ONE ? BTN_RIGHT : x < V->s[1].x - 2 * ONE ? BTN_LEFT : 0) | (dd > V->s[1].d + 2 * ONE ? BTN_DOWN : dd < V->s[1].d - 2 * ONE ? BTN_UP : 0); vperfect(b, 1); vframe(b, 0); }
+            assert(V->hits == 2 && V->last == 1 && V->touches == 1); }
+    }
+    printf("  ok: blocks: a spike at the middle of a jumping blocker's hands drops back on the spiker's side (the blocker's point), off the middle it pops up as a free 1st touch the blocker may take; on the snow or 30 px from the net no block\n");
+
+    // R13: a CPU runs to where the crosshair was REACT frames ago: a switch fools it for a while
+    { int early = -1, after = -1;
+      vrally(1, 1, 0, 1, 0, (VBall){ 70 * ONE, 44 * ONE, 90 * ONE, 0, 0, 0 });
+      V->s[0].x = 85 * ONE; V->s[0].d = 44 * ONE;
+      for (int f = 0; f < 70; f++) {
+          V->s[0].jump = 10; V->s[0].z = vjump_z(10); V->b = (VBall){ 70 * ONE, 44 * ONE, 90 * ONE, 0, 0, 0 }; // seat 0 hangs in the air under a ball that hangs too
+          if (f < 40) { V->s[0].ax = 186 * ONE; V->s[0].ad = 14 * ONE; } else { V->s[0].ax = 120 * ONE; V->s[0].ad = 80 * ONE; } // the switch at frame 40
+          memset(b, 0, sizeof b); b[1] = d->cpu(vst, &vm, 1) & GAME_KEYS;
+          if (f == 45) early = b[1]; if (f == 68) after = b[1];
+          vframe(b, 0); }
+      assert(!(early & (BTN_LEFT | BTN_DOWN)) && (after & BTN_LEFT) && (after & BTN_DOWN)); }
+    printf("  ok: a CPU runs to the crosshair as it was REACT frames ago: 5 frames after a switch it still goes the old way, 28 frames after the new one\n");
+
+    // R14: lag. B 4 frames late jumps as one 4 frames earlier (the same Smash or Spike); A 4 frames late just after the ball left the reach still touches it (seen[])
     { int words[2], vx[2];
       for (int k = 0; k < 2; k++) {
-        vgame(1, 1, 1); vnone(5);
-        V->phase = V_RALLY; V->on = 0; V->touches = 2; V->last = 0; V->since = vm.tick - 100; V->up = 0;
+        vrally(1, 1, 0, 2, 0, (VBall){ 82 * ONE, 44 * ONE, 56 * ONE, 0, 0, 0 });
         V->s[0].x = 80 * ONE; V->s[0].d = 44 * ONE;
-        V->b = (VBall){ 82 * ONE, 44 * ONE, 56 * ONE, 0, 0, 0 };
         memset(b, 0, sizeof b);
         vnone(k ? 4 : 0); b[0] = BTN_B; vframe(b, k ? 4 : 0); b[0] = 0;
-        int hits = V->hits; for (int f = 0; f < 60 && V->hits == hits && V->phase == V_RALLY; f++) vframe(b, 0);
+        int hits = V->hits; for (int f = 0; f < 60 && V->hits == hits && V->phase == V_RALLY; f++) { b[0] = 0; vperfect(b, 0); vframe(b, 0); }
         words[k] = V->word; vx[k] = V->b.vx;
       }
       assert(words[0] == words[1] && vx[0] == vx[1] && (words[0] == VW_SMASH || words[0] == VW_SPIKE)); }
-    // R2 (A): A 4 frames late, just after the ball left the reach, still touches it (seen[])
-    { vgame(1, 1, 1); vnone(5);
-      V->phase = V_RALLY; V->on = 1; V->touches = 3; V->last = 1; V->since = vm.tick - 100; V->up = 0;
+    { vrally(1, 1, 1, 3, 1, (VBall){ 20 * ONE, 44 * ONE, 16 * ONE, 3 * ONE, 0, 0 }); // across, at head height, from behind
       V->s[0].x = 40 * ONE; V->s[0].d = 44 * ONE;
-      V->b = (VBall){ 20 * ONE, 44 * ONE, 16 * ONE, 3 * ONE, 0, 0 }; // across, at head height, from behind
       int seen = 0, left = 0;
       memset(b, 0, sizeof b);
       for (int f = 0; f < 40 && !left; f++) { vnone(1); if (V->seen[0] == vm.tick - 1) seen = 1; else if (seen) left = vm.tick; V->b.vz = 0; V->b.z = 16 * ONE; }
@@ -1270,38 +1382,64 @@ static void volley_rules(const char *dir) {
       b[0] = BTN_A; vframe(b, 4); assert(V->hits == 1 && V->last == 0); }
     printf("  ok: lag: B 4 frames late jumps as one 4 frames earlier (the same Smash or Spike); A 4 frames late just after the ball left your reach still touches it\n");
 
-    // R15: rules that stay, and pictures of the looks
+    // R15: rules that stay
     { vgame(2, 2, 0); assert(V->time == 120 * 60);
       V->pts[0] = 5; V->pts[1] = 4; V->phase = V_SERVE; V->time = 1; vnone(2); assert(vm.over); // 5-4: not 2 ahead, but time ran out between points: over (not a tie)
       vgame(2, 2, 0); V->pts[0] = V->pts[1] = 3; V->time = 1; vnone(2); assert(!vm.over && V->extra && V->time > 29 * 60); // a tie: 30 s, next point wins
       vgame(2, 2, 0); vm.here[2] = vm.here[3] = 0; vnone(1); assert(vm.over && vm.score[0] > vm.score[2]); // a whole team left
-      // a net ball falls back; an out ball gives the point away
-      vgame(1, 1, 1); vnone(5); V->phase = V_RALLY; V->on = 0; V->touches = 3; V->last = 0; V->since = vm.tick; V->up = -1;
-      V->b = (VBall){ 90 * ONE, 44 * ONE, 10 * ONE, 2 * ONE, 0, 0 };
+      vrally(1, 1, 0, 3, 0, (VBall){ 90 * ONE, 44 * ONE, 10 * ONE, 2 * ONE, 0, 0 }); V->since = vm.tick; // a net ball falls back
       vnone(8); assert(V->b.x < VNET);
-      vgame(1, 1, 1); vnone(5); V->phase = V_RALLY; V->on = 0; V->touches = 3; V->last = 0; V->credit[0] = 0; V->credit[1] = 1; V->since = vm.tick; V->up = -1;
-      V->b = (VBall){ 150 * ONE, 44 * ONE, 20 * ONE, 3 * ONE, 0, 0 };
+      vrally(1, 1, 0, 3, 0, (VBall){ 150 * ONE, 44 * ONE, 20 * ONE, 3 * ONE, 0, 0 }); V->credit[0] = 0; V->credit[1] = 1; V->since = vm.tick; // out gives the point away
       while (V->phase == V_RALLY) vnone(1);
       assert(V->word == VW_OUT && V->winner == 1 && V->pts[1] == 1 && vm.own[1] == 1);
-      // a whole game of CPUs keeps first to 5, 2 ahead
-      for (int k = 0; k < 20; k++) { vgame(2, 2, k & 1); vm.luck = k * 7; while (!vm.over) { for (int p = 0; p < 4; p++) b[p] = d->cpu(vst, &vm, p); vframe(b, 0); }
+      for (int k = 0; k < 20; k++) { vgame(2, 2, k & 1); vm.luck = k * 7; while (!vm.over) { for (int p = 0; p < 4; p++) b[p] = d->cpu(vst, &vm, p); vframe(b, 0); } // a whole game of CPUs
         int a = V->pts[0], c = V->pts[1]; assert((a >= 5 || c >= 5) && abs(a - c) >= 2 || V->extra || a != c || !V->time); }
     }
     printf("  ok: the rules stay: first to 5, 2 ahead, the 2:00 clock, 30 s where the next point wins, a team that leaves loses, net balls fall back, out gives the point away\n");
 
+    // R17 (0152 fixer, round 2): who touched it last shows no crosshair (and the CPUs don't see a threat); a CPU that touched it last doesn't swing at it;
+    // a stuffed block can be dug
+    { for (int k = 0; k < 2; k++) {
+        vrally(2, 2, 0, 1, k ? 1 : 0, (VBall){ 80 * ONE, 44 * ONE, 70 * ONE, 0, 0, 0 });
+        V->s[0].x = 92 * ONE; V->s[0].d = 44 * ONE; V->s[1].x = 30 * ONE; V->s[1].d = 20 * ONE;
+        int shown = 0;
+        for (int f = 0; f < 6; f++) { V->s[0].jump = 8; V->s[0].z = vjump_z(8); V->b = (VBall){ 80 * ONE, 44 * ONE, 70 * ONE, 0, 0, 0 }; vnone(1); shown |= V->aim[0][(vm.tick - 1) % 32] != 0; }
+        assert(shown == k); } // k 0: seat 0 touched it last: no crosshair; k 1: seat 1 did: seat 0's crosshair shows
+      for (int k = 0; k < 2; k++) {
+        vrally(2, 2, 0, 1, k ? 1 : 0, (VBall){ 40 * ONE, 44 * ONE, 40 * ONE, 0, 0, 0 });
+        V->s[0].x = 40 * ONE; V->s[0].d = 44 * ONE; V->s[1].x = 46 * ONE; V->s[1].d = 50 * ONE;
+        int swung = 0;
+        for (int f = 0; f < 80 && V->phase == V_RALLY && !V->hits; f++) { swung |= d->cpu(vst, &vm, 0) & BTN_A; vnone(1); }
+        assert(!!swung == k); } // k 0: seat 0 touched it last: the CPU lets its friend take it; k 1: it swings
+      int dug = 0;
+      for (int at = 0; at < 3; at++) { // a stuff: whoever stands under it on the spiker's side, swinging in time, digs it
+        vrally(1, 1, 0, 3, 0, (VBall){ 97 * ONE, 44 * ONE, 36 * ONE, 3 * ONE, 0, -ONE });
+        V->fast = 1; V->flying = 1;
+        V->s[1].x = 110 * ONE; V->s[1].d = 44 * ONE; V->s[1].jump = 6; V->s[1].z = vjump_z(7);
+        V->s[0].x = (40 + 40 * at) * ONE; V->s[0].d = 44 * ONE;
+        while (V->word != VW_BLOCK && V->phase == V_RALLY) vnone(1);
+        assert(V->word == VW_BLOCK && V->touches == 3 && V->on == 1);
+        V->s[0].x = (86 + 2 * at) * ONE; V->s[0].d = V->b.d; V->s[0].jump = V->s[0].z = V->s[0].swing = 0; V->s[0].vx = V->s[0].vd = 0;
+        memset(b, 0, sizeof b);
+        while (V->phase == V_RALLY && V->hits == 1) { b[0] = 0; vperfect(b, 0); vframe(b, 0); }
+        dug += V->hits == 2 && V->last == 0 && V->touches == 1; }
+      assert(dug == 3); }
+    printf("  ok: who touched it last shows no crosshair and a CPU that touched it last doesn't swing; a stuffed block can be dug by whoever stands under it\n");
+
     // R16 and pictures: drawing never changes the state, for everyone and for nobody
     { vgame(3, 3, 0); for (int f = 0; f < 3000 && !vm.over; f++) { for (int p = 0; p < 6; p++) b[p] = d->cpu(vst, &vm, p); vframe(b, 0);
         if (f % 37 == 0) { static uint8_t was[GAME_BYTES]; memcpy(was, vst, sizeof was); for (int me = -1; me < 6; me++) { fill(0); d->draw(vst, &vm, me); } assert(!memcmp(was, vst, sizeof was)); } } }
-    // L1-L4: the meter (red and blue serving), up's ring and arrow on someone else and on you, the grey ring, the landing ring, the touch pips
+    // pictures: the meter (red and blue serving, held past a tap), a tap's serve, rallies of CPUs (the star, the grey ring, the landing ring, the touch pips)
     if (dir) {
         for (int t = 0; t < 2; t++) { vgame(2, 2, t); vnone(40); memset(b, 0, sizeof b); b[V->server] = BTN_A | (t ? BTN_LEFT : BTN_RIGHT) | BTN_UP; for (int f = 0; f < 30; f++) vframe(b, 0);
             vshot(dir, t ? "vl-meter-blue" : "vl-meter-red", V->server); vshot(dir, t ? "vl-meter-blue-other" : "vl-meter-red-other", (V->server + 1) % 4); }
+        vgame(2, 2, 0); vnone(40); vshot(dir, "vl-serve-line", V->server);
         vgame(3, 3, 0); for (int f = 0; f < 60 * 40; f++) { for (int p = 0; p < 6; p++) b[p] = d->cpu(vst, &vm, p); vframe(b, 0);
             static int shots; char name[40];
-            if (V->phase == V_RALLY && V->touches >= 1 && V->touches <= 2 && V->up >= 0 && V->side[V->up] == V->on && shots < 6 && f % 7 == 0) {
-                snprintf(name, sizeof name, "vl-rally-%d", shots); vshot(dir, name, shots & 1 ? V->up : V->last); shots++; } }
+            if (V->phase == V_RALLY && V->touches >= 1 && V->touches <= 2 && V->star >= 0 && V->side[V->star] == V->on && shots < 6 && f % 7 == 0) {
+                snprintf(name, sizeof name, "vl-rally-%d", shots); vshot(dir, name, shots & 1 ? V->star : V->last); shots++; } }
     }
-    // L6: the how-to (as room.c runs it: a new line every 3 s, DEMO_SKIP fast-forwards): line 1 shows a power serve and line 2 a Smash in every 3 s
+    // the how-to (as room.c runs it: a new line every 3 s, DEMO_SKIP fast-forwards): line 1 shows a power serve and line 2 a Smash in every 3 s
     { vgame(2, 2, 0); vm.teams = 1; int missing = 0;
       for (int w = 0; w < 15; w++) { int seen = 0, line = w % 3;
         for (int t = 0; t < 180; t++) for (int k = 0; k < 120; k++) {
