@@ -968,6 +968,8 @@ typedef struct {
     int32_t on, touches, fast, served, star, last, credit[2], winner, lx, ld, word, wx, wy, wt, wp, boom, seen[MAXP], side[MAXP], hint[MAXP], hintt[MAXP];
     VPlayer s[MAXP];
     int32_t rally, longest, smashes[MAXP], idle, bot, flying, aim[2][32];
+    VBall past[8];
+    int32_t trail[MAXP][8][2];
 } VolleyHead;
 enum { V_SERVE, V_RALLY, V_POINT, VW_BUMP = 1, VW_SET, VW_OVER, VW_SPIKE, VW_SERVE, VW_NET, VW_TWICE, VW_OUT, VW_ACE, VW_SMASH, VW_BLOCK, VH_SLOW = 1, VH_FIRST = 2 };
 enum { VSWING = 12, VREST = 5, VMARKV = 192, VG = 18, VSERVET = 60, VGOODZ = 62, VSETZ = 56 };
@@ -1044,6 +1046,7 @@ static void vrally(int red, int blue, int on, int touches, int last, VBall b) {
     vgame(red, blue, 1); vnone(5);
     V->phase = V_RALLY; V->on = on; V->touches = touches; V->last = last; V->since = vm.tick - 100; V->star = -1; V->b = b;
 }
+static void vstand(int p, int x, int d) { V->s[p].x = x; V->s[p].d = d; for (int i = 0; i < 8; i++) { V->trail[p][i][0] = x; V->trail[p][i][1] = d; } } // put p there, as if standing there a while (trail[]: a late B jumps from there, 0154)
 static int vwhoosh(int p, int from) { int n = 0; for (int k = from; k != vm.next_noise; k = (k + 1) & 15) n += vm.noise[k].id == SFX_WHOOSH && vm.noise[k].who == p; return n; }
 static void volley_rules(const char *dir) {
     vd_ = NULL;
@@ -1367,7 +1370,7 @@ static void volley_rules(const char *dir) {
     { int words[2], vx[2];
       for (int k = 0; k < 2; k++) {
         vrally(1, 1, 0, 2, 0, (VBall){ 82 * ONE, 44 * ONE, 56 * ONE, 0, 0, 0 });
-        V->s[0].x = 80 * ONE; V->s[0].d = 44 * ONE;
+        vstand(0, 80 * ONE, 44 * ONE);
         memset(b, 0, sizeof b);
         vnone(k ? 4 : 0); b[0] = BTN_B; vframe(b, k ? 4 : 0); b[0] = 0;
         int hits = V->hits; for (int f = 0; f < 60 && V->hits == hits && V->phase == V_RALLY; f++) { b[0] = 0; vperfect(b, 0); vframe(b, 0); }
@@ -1378,10 +1381,63 @@ static void volley_rules(const char *dir) {
       V->s[0].x = 40 * ONE; V->s[0].d = 44 * ONE;
       int seen = 0, left = 0;
       memset(b, 0, sizeof b);
-      for (int f = 0; f < 40 && !left; f++) { vnone(1); if (V->seen[0] == vm.tick - 1) seen = 1; else if (seen) left = vm.tick; V->b.vz = 0; V->b.z = 16 * ONE; }
+      for (int f = 0; f < 40 && !left; f++) { vnone(1); if (V->seen[0] & 1) seen = 1; else if (seen) left = vm.tick; V->b.vz = 0; V->b.z = 16 * ONE; }
       assert(seen && left && !V->hits);
       b[0] = BTN_A; vframe(b, 4); assert(V->hits == 1 && V->last == 0); }
     printf("  ok: lag: B 4 frames late jumps as one 4 frames earlier (the same Smash or Spike); A 4 frames late just after the ball left your reach still touches it\n");
+
+    // R18 (0154, slow links): a late A swings in full from when it arrives; a ball in reach since A was pressed is touched as it was then (a Smash at the top of
+    // the jump stays a Smash, the same shot); a late B jumps from where they stood when they pressed it (the same jump as on time); B then A, both late, spikes
+    // as on time; over 2 frames of delay the hands reach a little further (4 px at 5 frames), never at 2
+    { vrally(1, 1, 1, 3, 1, (VBall){ 40 * ONE, 44 * ONE, 90 * ONE, 0, 0, 0 }); V->s[0].x = 40 * ONE; V->s[0].d = 44 * ONE;
+      memset(b, 0, sizeof b); b[0] = BTN_A; vframe(b, 4); assert(V->s[0].swing == VSWING + VREST); } // was 4 frames shorter: SWING + REST - lag
+    { int smash_now = 0, smash_judged = 0;
+      for (int age = 14; age <= 30; age++) {
+        int word[2], vx[2], vz[2];
+        for (int k = 0; k < 2; k++) { // k 0: A on time at the frame it's pressed; k 1: the same A 4 frames late
+            vrally(1, 1, 0, 2, 1, (VBall){ 0 });
+            V->s[0].x = 72 * ONE; V->s[0].d = 44 * ONE; V->s[0].jump = age; V->s[0].z = vjump_z(age); V->s[0].ax = 150 * ONE; V->s[0].ad = 30 * ONE;
+            memset(b, 0, sizeof b);
+            for (int f = 0; f <= 4 * k && !V->hits; f++) {
+                V->b = (VBall){ V->s[0].x + 3 * ONE, 44 * ONE, V->s[0].z + 22 * ONE, 0, 0, 0 }; // hangs at the hands
+                b[0] = f == 4 * k ? BTN_A : 0; vframe(b, 4 * k);
+            }
+            assert(V->hits == 1 && V->last == 0); word[k] = V->word; vx[k] = V->b.vx; vz[k] = V->b.vz;
+        }
+        assert(word[0] == word[1] && vx[0] == vx[1] && vz[0] == vz[1] && (word[0] == VW_SMASH || word[0] == VW_SPIKE));
+        smash_judged += word[0] == VW_SMASH;
+        if (word[0] == VW_SMASH) { // judged at the frame it arrived instead, it would often be a Spike: then it matters
+            vrally(1, 1, 0, 2, 1, (VBall){ 0 }); V->s[0].x = 72 * ONE; V->s[0].d = 44 * ONE; V->s[0].jump = age + 4; V->s[0].z = vjump_z(age + 4); V->s[0].ax = 150 * ONE; V->s[0].ad = 30 * ONE;
+            V->b = (VBall){ V->s[0].x + 3 * ONE, 44 * ONE, V->s[0].z + 22 * ONE, 0, 0, 0 }; memset(b, 0, sizeof b); b[0] = BTN_A; vframe(b, 0); smash_now += V->word == VW_SMASH; }
+      }
+      assert(smash_judged >= 3 && smash_now < smash_judged); }
+    { int x[2][2], d[2][2], z[2][2], j[2][2];
+      for (int k = 0; k < 2; k++) { // running right (and down), B: on time, or 4 frames late
+        vrally(1, 1, 1, 3, 1, (VBall){ 150 * ONE, 44 * ONE, 300 * ONE, 0, 0, 0 }); V->s[0].x = 20 * ONE; V->s[0].d = 30 * ONE;
+        memset(b, 0, sizeof b); b[0] = BTN_RIGHT | BTN_DOWN; for (int f = 0; f < 20; f++) vframe(b, 0);
+        for (int f = 0; f < 10; f++) { b[0] = BTN_RIGHT | BTN_DOWN | (f == 4 * k ? BTN_B : 0); vframe(b, f == 4 * k ? 4 * k : 0);
+            if (f == 4 || f == 9) { int i = f == 9; x[k][i] = V->s[0].x; d[k][i] = V->s[0].d; z[k][i] = V->s[0].z; j[k][i] = V->s[0].jump; } }
+      }
+      for (int i = 0; i < 2; i++) assert(x[0][i] == x[1][i] && d[0][i] == d[1][i] && z[0][i] == z[1][i] && j[0][i] == j[1][i] && j[0][i] > 0); }
+    { int word[2], vx[2];
+      for (int k = 0; k < 2; k++) { // B, and A a frame later: on time, or both 4 frames late. The ball hangs 40 px up, out of reach on the snow, in reach in the air
+        vrally(1, 1, 0, 2, 1, (VBall){ 0 }); vstand(0, 70 * ONE, 44 * ONE);
+        memset(b, 0, sizeof b);
+        for (int f = 0; f < 12 && !V->hits; f++) {
+            V->b = (VBall){ 73 * ONE, 44 * ONE, 40 * ONE, 0, 0, 0 };
+            b[0] = f == 4 * k ? BTN_B : f == 4 * k + 1 ? BTN_A : 0; vframe(b, 4 * k);
+        }
+        assert(V->hits == 1); word[k] = V->word; vx[k] = V->b.vx;
+      }
+      assert(word[0] == VW_SPIKE && word[1] == word[0] && vx[0] == vx[1]); }
+    for (int far = 24; far <= 31; far++) for (int lag = 0; lag <= 6; lag++) { // the ball far px across from the feet (24 is the reach), at hand height
+        vrally(1, 1, 1, 3, 1, (VBall){ 0 }); vstand(0, 40 * ONE, 44 * ONE);
+        memset(b, 0, sizeof b);
+        for (int f = 0; f < 8 && !V->hits; f++) { V->b = (VBall){ (40 + far) * ONE, 44 * ONE, 14 * ONE, 0, 0, 0 }; b[0] = f == 0 ? BTN_A : 0; vframe(b, lag); }
+        static const int more[7] = { 0, 0, 0, 1, 3, 4, 6 }; // 3 frames of delay: 1 px more, 4: 3, 5: 4, 6: 6
+        assert((V->hits == 1) == (far <= 24 + more[lag]));
+    }
+    printf("  ok: slow links (0154): a late A swings in full; a ball in reach since A was pressed is the same shot as on time (a Smash at the top stays one); a late B is the same jump as on time; B then A, both late, spikes as on time; over 2 frames of delay a little more reach\n");
 
     // R15: rules that stay
     { vgame(2, 2, 0); assert(V->time == 120 * 60);
@@ -2407,6 +2463,11 @@ static void net_feedback_stories(void) { // 0152 over the simulated Wi-Fi: the s
     tap(0, BTN_A); run(300); assert(H.picker == s + 1 && H.watch == 1);
     all_same("the cabinet's hand-off: the one watching picks now, the old picker watches");
     tap(1, BTN_A); run(400); assert(H.starting); until(HOWTO); assert(H.boss == s);
+    // 0154 fixer: core.c only sends the held A from the boss's own how-to screen, so wait until the guest boss's Miyoo shows it. The room's Miyoo shows it
+    // a few frames sooner, and a request sent from the boss's last frames on the park map was taken there (no powers on the map) and never came again:
+    // with ROUNDS=150 the chaos rounds left the dice so that the story failed, though the game was right
+    for (int k = 0; k < 100 && net[1].live.phase != HOWTO; k++) run(10);
+    assert(net[1].live.phase == HOWTO);
     ask(1, BTN_CMD | ORDER_GO); run(600); assert(H.phase == COUNT && !H.seat[0].stand && !H.seat[seat_of(2)].stand); // a guest boss's held A
     until(PLAY); all_same("a guest boss holds A on the how-to: it starts, nobody becomes a CPU");
 }
