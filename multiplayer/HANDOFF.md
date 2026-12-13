@@ -185,7 +185,7 @@ Single-player for comparison (Christmas Park's bots, 40 matches): weak bot beats
 
 ## State on 2026-12-13 (version 28, Volleyball on slow links, 0154)
 
-Built overnight for Adam (East Coast) and Charly (California) on the Server in Virginia. Not committed: on branch worktree `gb-volley-slow-links`, waiting for Adam. `PARK_VERSION` is **28** (`room.h`): the rules for a late button changed, so version 27 Miyoos refuse version 28 rooms, and the Server needs the server button's **on** again to host 28. Main and the Miyoos stay version 27 (v2.6.0) for the playtest.
+Built overnight for Adam (East Coast) and Charly (California) on the Server in Virginia. Merged and released in v2.7.0 (2026-12-13), with 0155 and 0156. `PARK_VERSION` is **28** (`room.h`): the rules for a late button changed, so version 27 Miyoos refuse version 28 rooms, and the Server needs the server button's **on** again to host 28. Main and the Miyoos stay version 27 (v2.6.0) for the playtest.
 
 **The link:** `lagstudy.sh` case `A` (Adam 10 ms + up to 4 to the server, Charly 35 + up to 12): the in-game delay is 4.9 frames on the Server (`AS2`) and on Direct (`AD2`), so Volleyball plays at `m->lag` 5. Before, with 5 frames the beginner bots got 20 to 27% of the points (48, 40, 39% with no delay) and the normal ones 30 to 55% (77, 75, 72%).
 
