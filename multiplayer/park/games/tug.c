@@ -2,12 +2,13 @@
 // to hurt their thumb. A ring closes in over the rope every 2.5 seconds: press B as it closes for a Heave!, a big pull. B at the wrong moment makes you
 // stumble for half a second; another B in the same ring after a good Heave! does nothing (0137).
 // A team's strength is the AVERAGE of its people, so a team that lost someone isn't weaker.
-// The bow in the middle of the rope must reach your team's line, or after 20 seconds the side the bow is on wins the round. First to 2 rounds, at most 5.
+// The bow in the middle of the rope must reach your team's line, or after 20 seconds the side the bow is on wins. One round (Adam, 0152; it was first to 2 of 5).
+// Close to the middle when time is up: a draw.
 // Random teams: the room adds a CPU to the smaller team (.balance); teams chosen by hand may be uneven, the average keeps it fair.
 // A bar at the top on each side shows how close that team is to being pulled over. The results list everyone's pulls.
 #include "../park.h"
 
-enum { LINE = 28, ROUND_TIME = 20 * 60, ROUNDS = 5, WINS = 2 };  // LINE: pixels from the middle to a team's line
+enum { LINE = 28, ROUND_TIME = 20 * 60, ROUNDS = 1, WINS = 1 };  // LINE: pixels from the middle to a team's line. One round (0152)
 enum { PRESS = 64, CAP = 100, HEAVE = 170, STUMBLE = 30 };     // pull: +PRESS per press, loses 1/16 a frame, at most CAP. HEAVE: a good B adds this
 enum { CYCLE = 150, BEAT = 110, RING = 70, EARLY = 10, LATE = 14 }; // the Heave! ring: it closes at BEAT of every CYCLE frames, shown RING frames before
 enum { READY, PULL, END };
@@ -280,7 +281,7 @@ static void draw(const void *state, const Match *m, int me) {
         strcpy(t, i ? "Blue" : "Red");
         if (mine) strcat(t, " (you)");
         text(i ? GW - 34 : 34, 8, t, mine ? YELLOW : WHITE);
-        for (int k = 0; k < WINS; k++) { // round wins
+        for (int k = 0; k < WINS && WINS > 1; k++) { // round wins (one round since 0152: none to show)
             int cx = i ? GW - 73 - k * 11 : 73 + k * 11; // a gap after "Blue (you)"
             disc(cx, 7, 4, 4, OUTLINE);
             disc(cx, 7, 3, 3, g->wins[i] > k ? RGB(248, 224, 48) : RGB(88, 88, 112));
@@ -294,7 +295,8 @@ static void draw(const void *state, const Match *m, int me) {
     const char *say = NULL;
     int ink = YELLOW;
     if (g->phase == READY) {
-        if (g->t < 70) { snprintf(t, sizeof t, g->round == ROUNDS - 1 ? "Last round!" : "Round %d", (int)g->round + 1); say = t; }
+        if (g->t < 70 && ROUNDS > 1 && g->round == ROUNDS - 1) say = "Last round!";
+        else if (g->t < 70) { snprintf(t, sizeof t, "Round %d", (int)g->round + 1); say = t; }
         else say = "Ready...";
     } else if (g->phase == PULL && g->t < 40 && g->round) say = "Pull!";
     else if (g->phase == END) {
@@ -375,6 +377,6 @@ static int fun(const void *state, const Match *m, char *t, int size) { // who he
     return 1;
 }
 
-const GameDef game_tug = { "Tug of War", "Pull the rope over the line!", { "A: Mash to pull the rope", "B: Heave! as the ring closes", "Bow on your side wins the round" },
+const GameDef game_tug = { "Tug of War", "Pull the rope over the line!", { "A: Mash to pull the rope", "B: Heave! as the ring closes", "Bow on your side wins!" },
                              10, 0, SONG_CLIMB_GIFT, GAME(Tug), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu,
-                             .shows = SHOWS_SCORE, .unit = "rounds", .own = "pulls", .balance = 1, .fun = fun };
+                             .shows = SHOWS_SCORE, .unit = "wins", .own = "pulls", .balance = 1, .fun = fun };

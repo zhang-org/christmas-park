@@ -7,7 +7,8 @@
 // With a button delay (0134) a press counts from when it was made (m->lag), and the round waits those few frames past 0 for it.
 // Then the lights come back and every podium shows its time, one by one, the closest last after a drumroll. Of the stopped
 // clocks the closest gets 3 points, the next 2, the next 1. Three rounds; the numbers hide a little sooner each round
-// (4, 3.5, then 3 s). Equal points: less time off in total is better.
+// (4, 3.5, then 3 s). Equal points: more rounds stopped in time is better, then less time off in those rounds (0152: a round
+// that went over adds no time, it just isn't one of the rounds you stopped). The last scores show your three rounds' times.
 // Up to 5 people stand in one row; more stand in two, the back row raised like bleachers.
 // Teams (0142, .add_up): the same rounds and points. Your points go in m->own and your team's score is its people's points
 // added up (the room evens the teams with CPUs); equal totals are a tie. Podiums are in the team colors, friends side by side,
@@ -16,7 +17,7 @@
 // This is the example game: a state struct, start, step, draw, and the GameDef at the bottom.
 #include "../park.h"
 
-enum { ROUNDS = 3, START = 600, MISSED = 300 }; // frames: the clock starts at 10.00 and the round ends at 0.00. Over counts as 5 s off
+enum { ROUNDS = 3, START = 600 };                      // frames: the clock starts at 10.00 and the round ends at 0.00
 enum { READY_T = 100, DRUM = 45, REVEAL = 330, TOTALS = 250 }; // frames: before the clock starts, the drumroll before the closest, the answers, the scores
 enum { READY, RUN, ANSWER };
 enum { SLAM = 14 };                                    // frames a press shows: the hand comes down on the button
@@ -26,14 +27,15 @@ typedef struct {
     int32_t stopped[MAXP];             // the frame of the round their clock was stopped, 0: not yet (or went over)
     int32_t slam[MAXP];                // frames left of slamming the button
     int32_t place[MAXP], points[MAXP]; // this round: how many people were closer, and what they got
-    int32_t total[MAXP], won[MAXP];    // all rounds: frames off, and points
+    int32_t total[MAXP], won[MAXP];    // all rounds: frames off in the rounds stopped in time, and points
+    int32_t made[MAXP];                // all rounds: how many were stopped in time (0152)
+    int32_t took[ROUNDS][MAXP];        // every round's time off + 1 (0: went over, or not in it), for the last scores (0152)
     int32_t close_off, close_p;        // the closest anyone stopped (frames before 0) and who (seat + 1, 0: nobody yet), for the results page (0140)
-    int32_t in;                        // who was in the game at the start (bits): only they get MISSED for a round after they left, never an empty seat
 } Clock;
 
 static int visible(const Clock *g) { return 240 - 30 * g->round; } // how long the numbers show: 4 s, 3.5 s, then 3 s
 static int hidden(const Clock *g) { return g->phase == RUN && g->t >= visible(g); }
-static int off(const Clock *g, int p) { return g->stopped[p] && START - g->stopped[p] < MISSED ? START - g->stopped[p] : MISSED; } // time off, for the totals
+static int off(const Clock *g, int p) { return START - g->stopped[p]; } // time off of a stopped clock
 static int winners(const Clock *g, const Match *m) { int n = 0; for (int p = 0; p < MAXP; p++) n += m->here[p] && g->stopped[p] && !g->place[p]; return n; }
 // the answers appear one by one, the closest last after a drumroll (only when someone stopped in time)
 static int shown_at(const Clock *g, const Match *m, int p) { return 30 + 100 * (m->players - 1 - g->place[p]) / m->players + (!g->place[p] && g->stopped[p] ? DRUM : 0); }
@@ -41,13 +43,13 @@ static int answering(const Clock *g, const Match *m, int p) { return g->phase ==
 
 static void start(void *state, Match *m) {
     Clock *g = state;
+    (void)m;
     g->phase = READY;
-    for (int p = 0; p < MAXP; p++) g->in |= m->here[p] << p;
 }
 
-static void score(Clock *g, Match *m) { // points first; equal points: less time off is better. Teams: the team's points added up
+static void score(Clock *g, Match *m) { // points first; equal points: more rounds stopped, then less time off. Teams: the team's points added up
     for (int p = 0; p < MAXP; p++) {
-        if (m->teams) m->own[p] = g->won[p]; else m->score[p] = g->won[p] * 4096 - clampi(g->total[p], 0, 4095);
+        if (m->teams) m->own[p] = g->won[p]; else m->score[p] = g->won[p] * 65536 + g->made[p] * 4096 - clampi(g->total[p], 0, 4095); // total: at most 3 x 600
         m->shown[p] = g->total[p];
     }
     team_sum(m);
@@ -55,11 +57,11 @@ static void score(Clock *g, Match *m) { // points first; equal points: less time
 static void give_points(Clock *g, Match *m) {
     int n = count_here(m);
     for (int p = 0; p < MAXP; p++) {
-        if (!m->here[p]) { g->total[p] += (g->in >> p & 1) * MISSED; continue; } // left: like a clock that went over (0150: who left stays on the results, and mustn't win the time off by leaving)
+        if (!m->here[p]) continue; // left: like a clock that went over, one round fewer stopped (0150: who left stays on the results, and mustn't win by leaving)
         for (int q = 0; q < MAXP; q++) g->place[p] += m->here[q] && g->stopped[q] && g->stopped[q] > g->stopped[p]; // only stopped clocks are ranked
         g->points[p] = !g->stopped[p] ? 0 : g->place[p] == 0 ? 3 : g->place[p] == 1 && n >= 3 ? 2 : g->place[p] == 2 && n >= 4 ? 1 : 0;
         g->won[p] += g->points[p];
-        g->total[p] += off(g, p);
+        if (g->stopped[p]) { g->total[p] += off(g, p); g->made[p]++; g->took[g->round][p] = off(g, p) + 1; }
         if (g->stopped[p] && (!g->close_p || START - g->stopped[p] < g->close_off)) { g->close_off = START - g->stopped[p]; g->close_p = p + 1; }
     }
     score(g, m);
@@ -284,6 +286,12 @@ static void draw(const void *state, const Match *m, int me) {
         seconds(s, START - g->stopped[me]);
         snprintf(t, sizeof t, "You were %s seconds off", s);
         say = !g->stopped[me] ? "Too late: you went over 0!" : off(g, me) <= 3 ? "Perfect!" : t;
+    } else if (g->round == ROUNDS - 1 && g->t >= TOTALS) { // the last scores: your three rounds (0152)
+        strcpy(t, "Yours:");
+        for (int k = 0; k < ROUNDS; k++) {
+            if (g->took[k][me]) seconds(s, g->took[k][me] - 1); else strcpy(s, "Over");
+            snprintf(t + strlen(t), sizeof t - strlen(t), "  %s", s);
+        }
     } else say = "";
     text(120, 173, say, WHITE);
 }
@@ -306,17 +314,22 @@ static void icon(int x, int y, int tick) { // the board counts and hides, a pers
     if (dark) shade(x + 4, y + 13, 40, 19, RGB(8, 8, 32), 12);
 }
 
-// A CPU counts like a person: a bit off every round, now and then a lot. It aims at 0 itself, not a bit before, so about half
-// its rounds go over and get nothing: that keeps it weak. Its form (cpu_form, 0144) makes it count closer or looser by about
-// an eighth a step, and lose count less or more often
+// A CPU counts like a person and presses every round (0152): mostly a little early, up to about a second, and only now and then
+// it loses count and goes over. That keeps it weak by being early, not by missing: you beat it by stopping closer. Its form
+// (cpu_form, 0144) makes it count closer or looser by about an eighth a step, and lose count less or more often
 static int luck(uint32_t seed, int a, int b, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
 static int press_at(const Clock *g, int p, int when) { return g->phase == RUN && !g->stopped[p] && g->t >= when ? BTN_A : 0; }
+enum { CPU_EARLY = 60, CPU_SLIP = 7 }; // frames: how early it presses at most (before its form), and 1 in CPU_SLIP (before its form) rounds it goes over
+static int cpu_when(const Match *m, int round, int p) { // the frame of the round it presses at (more than START: it went over)
+    uint32_t s = m->seed + round * 977;
+    int form = cpu_form(m, p), early = (luck(s, p, 1, CPU_EARLY + 1) + luck(s, p, 2, CPU_EARLY + 1)) / 2 * (8 - form) / 8; // mostly about half a second
+    if (!luck(s, p, 3, CPU_SLIP + form)) return START + 1 + luck(s, p, 4, 40);                                             // lost count: over
+    if (!luck(s, p, 5, 6 + form)) early += 30 + luck(s, p, 6, 30);                                                       // lost count the other way: well early
+    return START - early > 1 ? START - early : 1;
+}
 static int cpu(const void *state, const Match *m, int p) {
     const Clock *g = state;
-    uint32_t s = m->seed + g->round * 977;
-    int form = cpu_form(m, p), when = START + (luck(s, p, 1, 91) + luck(s, p, 2, 91) - 90) * (8 - form) / 8; // up to 1.5 s off, mostly less
-    if (!luck(s, p, 3, 6 + form)) when += luck(s, p, 4, 2) ? 70 : -70;   // lost count
-    return press_at(g, p, when);
+    return press_at(g, p, cpu_when(m, g->round, p));
 }
 // The how-to: everyone presses near 0, seat 2 goes over
 static int demo(const void *state, const Match *m, int p, int line) {
@@ -326,14 +339,16 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return press_at(state, p, START + error[p & 3]);
 }
 
-// The results page: the places come from the points, and equal points from less time off, so show both. With more than 5 people
-// the page has two columns and the number goes on a line of its own: "7 pts, 13.05 s" (0140). With 5 or fewer it goes next to the
-// name, where Party Mode leaves only about 50 pixels: just the points
+// The results page: the places come from the points, and equal points from the rounds stopped in time and their time off, so
+// show those. With more than 5 people the page has two columns and the number goes on a line of its own: "7 pts, 0.84 s" (0140;
+// 0152: the time off of the rounds stopped in time only, a round over 0 adds nothing; "all over" if none was; "2 of 3" doesn't fit). With 5 or fewer it goes next to the name,
+// where Party Mode leaves only about 50 pixels: just the points
 static int result(const void *state, const Match *m, int p, char *t, int size) {
     const Clock *g = state;
     char s[20];
     seconds(s, g->total[p]);
-    if (count_here(m) > 5) snprintf(t, size, "%d pt%s, %s s", (int)g->won[p], g->won[p] == 1 ? "" : "s", s);
+    if (count_here(m) > 5 && !g->made[p]) snprintf(t, size, "%d pt%s, all over", (int)g->won[p], g->won[p] == 1 ? "" : "s");
+    else if (count_here(m) > 5) snprintf(t, size, "%d pt%s, %s s", (int)g->won[p], g->won[p] == 1 ? "" : "s", s);
     else snprintf(t, size, "%d point%s", (int)g->won[p], g->won[p] == 1 ? "" : "s");
     return 1;
 }

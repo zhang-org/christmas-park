@@ -293,7 +293,7 @@ static int far_word(void) {
 }
 static const char *const server_off = "The server is off.\nIt runs over the holidays.\nTry Direct."; // 0147
 // The version is a check number, not a count: it can't say which side is newer. A Miyoo copied before the server was deployed is the newer one
-static const char *const server_other = "The Park server has a different\nChristmas Park version.\nAsk Adam or Charly.";
+static const char *const server_other = "The server has a different\nChristmas Park version.\nAsk Adam or Charly.";
 static int use_ticket(int with_code, int as_opener) { // far.sh's answer: (for whoever opens the room, the code,) the ticket, the server's address. 0: no sense in it
     char l[4][512];                                     // as_opener: our ticket carries the game choice, for a server that starts the room (again)
     read_lines("far", l);
@@ -316,15 +316,15 @@ static void server_linking(void) { // everyone, also who opened the room, is a g
         if (!s) return;
         if (s == -2) { fail(server_off); return; }
         if (s == -3) { fail("No room has that code.\nAsk for the code again."); return; }
-        if (s < 0 || !use_ticket(opener, opener)) { fail("Couldn't reach the Park server.\nCheck the Wi-Fi and try again."); return; }
+        if (s < 0 || !use_ticket(opener, opener)) { fail("Couldn't reach the server.\nCheck the Wi-Fi and try again."); return; }
         stage = 2; srv_wait = since;
     } else if (stage == 2) {
         int w = link_welcome(&version, NULL);
-        if (w < 0) { if (since - srv_wait > 600) fail("The Park server doesn't answer.\nTry again, or try Direct."); return; }
+        if (w < 0) { if (since - srv_wait > 600) fail("The server doesn't answer.\nTry again, or try Direct."); return; }
         if (version != net_version()) fail(server_other); // before joining: net.c would say it after HELLO
         else if (w == WEL_OK) enter();
         else fail(w == WEL_NO_ROOM ? "No room has that code.\nAsk for the code again." : w == WEL_FULL ? "That room is full." :
-                  w == WEL_BUSY ? "The Park server is busy.\nTry again in a minute,\nor try Direct." : "The Park server didn't let\nthis Miyoo in. Try again,\nor try Direct.");
+                  w == WEL_BUSY ? "The server is busy.\nTry again in a minute,\nor try Direct." : "The server didn't let\nthis Miyoo in. Try again,\nor try Direct.");
     }
 }
 static void linking(void) { // runs until we are in the room
@@ -804,18 +804,18 @@ static void build_menu(void) {
         if (map) { int at = r->picker == me + 1; if (!at) add_item(GAMES, 0, "Games"); add_item(RECORDS, 0, "Records"); if (who_ok()) add_item(NEW_WHO, 0, "Change character"); if (!at) add_item(TO_TREE, 0, "Go to the tree"); } // the park map (0145). The picker has the games open already, and stays at the cabinet
         if (map && r->picker == me + 1 && r->phase == LOBBY && others) add_item(PEOPLE, 0, "Someone can't play?"); // the picker can put someone on a break (0148)
         if (playing && r->m.endless && !(boss_ && wait) && !map) add_item(TOP5, 0, "High scores");
-        if (boss_ && wait && !playing) add_item(DO_GO, 0, "Don't wait any longer");
+        if (boss_ && wait && !playing) add_item(DO_GO, 0, r->phase == HOWTO ? "Start the game" : "Don't wait any longer"); // 0152: on the how-to nobody needs to be ready
         if (boss_ && wait && playing) about(first);
         else if (boss_ && (playing || r->phase == RESULT || r->phase == PODIUM) && others) add_item(PEOPLE, 0, "Someone can't play?"); // only from the 3-2-1 to the podium: on the park map nobody has special powers (0145). Never about yourself
         if (boss_ && !lobby) add_item(DO_LOBBY, 0, "Back to the park");
-        if (can_rest()) add_item(TAKE_BREAK, 0, "Take a break"); // 0148: a CPU plays for you until your next button
+        if (can_rest()) add_item(TAKE_BREAK, 0, "Take a break: a CPU plays"); // 0148: a CPU plays for you until your next button. 0152: the only way a CPU takes over, so it says so
     }
     add_item(TO_SETTINGS, 0, "Settings");
     add_item(DO_LEAVE, 0, hosting && !r->server ? "Close the room" : "Leave the room"); // nobody closes a Park server room: it closes a minute after the last one left (0147)
 }
 static const char *question(void) {
     static char t[60];
-    const char *q = asked == DO_GO ? "Go on without waiting?" : asked == DO_LOBBY ? "Stop and go to the park?" : asked == DO_LEAVE ? hosting && !net.live.server ? "This ends the room for everyone." : net.lost ? "Stop trying and leave?" : "Leave the room?" :
+    const char *q = asked == DO_GO ? sure()->phase == HOWTO ? "Start the game now?" : "Go on without waiting?" : asked == DO_LOBBY ? "Stop and go to the park?" : asked == DO_LEAVE ? hosting && !net.live.server ? "This ends the room for everyone." : net.lost ? "Stop trying and leave?" : "Leave the room?" :
         asked == DO_CPU ? map_menu() ? "Put %s on a break?" : "Let a CPU play for %s?" : asked == DO_WITHOUT ? "Play without %s?" : "Remove %s from the room?";
     snprintf(t, sizeof t, q, names[pick_order[sure()->seat[asked_who].cursor]]);
     return t;
@@ -1213,7 +1213,7 @@ static void music_note(void) { // SELECT: a small tag, like single player's "Mus
 static void draw_screen(void);
 static void draw(void) { ui_hint_wide = 0; draw_screen(); music_note(); }
 static void join_tabs(void) { // Join's four tabs, L and R (0147: "Far away" is "Direct" now, and "Park server" is new)
-    static const char *const tabs[WAYS] = { "Nearby", "Home Wi-Fi", "Direct", "Park server" };
+    static const char *const tabs[WAYS] = { "Nearby", "LAN", "Direct", "Server" }; // 0152: "Home Wi-Fi" is LAN, "Park server" is Server
     static const uint16_t color[WAYS] = { RGB(48, 144, 88), RGB(48, 88, 200), RGB(96, 72, 160), RGB(184, 48, 64) };
     ui_page("", ticks);
     ui_tabs(tabs, color, WAYS, join_tab);
@@ -1262,7 +1262,7 @@ static void draw_screen(void) {
     case WIFI: draw_wifi(); break;
     case SCORES: ui_records(wins, cursor, me_chr, ticks); break;
     case HOW: { // four short cards (0147), the same one-line explanations as Join's tabs, shorter
-        static const char *const what[WAYS][2] = { { "Nearby", "Miyoos talk, no internet" }, { "Home Wi-Fi", "Everyone on the same Wi-Fi" }, { "Direct, by code", "You need good internet" }, { "Park server, by code", "For different houses" } };
+        static const char *const what[WAYS][2] = { { "Nearby", "Miyoos talk, no internet" }, { "LAN", "Everyone on the same Wi-Fi" }, { "Direct, by code", "You need good internet" }, { "Server, by code", "For different houses" } };
         ui_page("Where is everyone?", ticks);
         for (int i = 0; i < WAYS; i++) {
             int y = 19 + i * 36;
@@ -1288,8 +1288,8 @@ static void draw_screen(void) {
             text_big(x + 21, 78, one, i == cursor ? RED : DARK, 2);
         }
         if (off) { text(120, 120, "The server is off. It runs over", YELLOW); text(120, 132, "the holidays. Try Direct.", YELLOW); } // 0147
-        else if (srv && srv_asking) { text(120, 120, dots("Checking the Park server"), WHITE); text(120, 132, "Ask them for the 4 numbers", WHITE); }
-        else if (srv && srv_on == -2) { text(120, 120, "Couldn't check the Park server.", YELLOW); text(120, 132, "Check the Wi-Fi, or try Direct.", YELLOW); } // far.sh got no answer: A still tries
+        else if (srv && srv_asking) { text(120, 120, dots("Checking the server"), WHITE); text(120, 132, "Ask them for the 4 numbers", WHITE); }
+        else if (srv && srv_on == -2) { text(120, 120, "Couldn't check the server.", YELLOW); text(120, 132, "Check the Wi-Fi, or try Direct.", YELLOW); } // far.sh got no answer: A still tries
         else { text(120, 120, srv ? "Best for people in different houses" : "The host needs good internet", WHITE); text(120, 132, "Ask them for the 4 numbers", WHITE); } // "the host": the one who opened it
         text(120, 145, "Up/Down: Change the number", YELLOW);
         text(120, 157, wifi_line("On Wi-Fi: ", 224), wifi_status() < 0 && !wifi_name[0] ? RED : WHITE);
@@ -1346,7 +1346,7 @@ static void draw_screen(void) {
             shade(0, 0, GW, GH, RGB(16, 24, 72), 16);
             box(16, 56, 208, 56);
             if (too_old == 1) { text(120, 76, "This room is too old.", RED); text(120, 92, "Leave and open a new one.", DARK); } // 0150: a Park server room lasts 6 hours
-            else if (too_old == 2) { text(120, 76, "The Park server is off.", RED); text(120, 92, "This Miyoo keeps trying", DARK); } // turned off with its button: back by itself if it comes on again
+            else if (too_old == 2) { text(120, 76, "The server is off.", RED); text(120, 92, "This Miyoo keeps trying", DARK); } // turned off with its button: back by itself if it comes on again
             else { text(120, 76, dots("Waiting for the room"), RED); text(120, 92, "This Miyoo keeps trying", DARK); }
             ui_hint("START: Menu");
         }

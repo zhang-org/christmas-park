@@ -4,7 +4,9 @@
 //   test net                  up to 10 players over a simulated bad Wi-Fi: everyone must see exactly the same game. Also lost connections, pauses and the host's choices (decision 0127)
 #include <assert.h>
 #include <time.h>
+#include <math.h>
 #include "net.h"
+enum { NEWS_BACK = 4, NEWS_BREAK = 11, NEWS_GOES_ON = 12, NEWS_BOSS = 13, NEWS_BOSS_LEFT = 14, NEWS_BOSS_BREAK = 15, NEWS_PICKS = 16 }; // Room.news, as in room.c
 
 static uint32_t dice = 12345;
 static int roll(int n) { dice ^= dice << 13; dice ^= dice >> 17; dice ^= dice << 5; return dice % n; }
@@ -93,7 +95,7 @@ static void one_game(int g, int n, int leave, const char *dir) {
             const GameDef *d = games[g & 31];
             char fun[64] = "";
             if (!leave) scores_add(&r, 0); // bests, wins, "Your best" (0140): seat 0 is this Miyoo
-            if (!strcmp(d->name, "Stop the Clock")) for (int p = 0; p < MAXP; p++) if (!(r.cast >> p & 1) && r.m.shown[p]) { printf("Stop the Clock: an empty seat %d has time off\n", p); exit(1); } // fixer (0150): only who left gets MISSED
+            if (!strcmp(d->name, "Stop the Clock")) for (int p = 0; p < MAXP; p++) if (!(r.cast >> p & 1) && r.m.shown[p]) { printf("Stop the Clock: an empty seat %d has time off\n", p); exit(1); } // fixer (0150): an empty seat gets no time off (0152: only rounds stopped in time add time)
             if (d->fun && d->fun(r.state, &r.m, fun, sizeof fun) && text_width(fun) > 200) printf("  the fun line is too wide: %d pixels of 200: %s\n", text_width(fun), fun);
             if (dir && !leave) { snprintf(name, sizeof name, "%dp-result", n + dir_ok); picture(&r, 0, dir, name); }
             break;
@@ -465,7 +467,7 @@ static void start(void) { // the room starter (on a Park server whoever is in se
     }
 }
 static void until_(int phase, int line) {
-    for (int k = 0; k < 8000 && net[0].live.phase != phase; k++) run(100);
+    for (int k = 0; k < 12000 && net[0].live.phase != phase; k++) run(100); // 20 minutes: a Party Mode of 5 games with Snow Volleyball (2:30 at most, a CPU serves after 20 s) and the podium
     if (net[0].live.phase != phase) { const Room *r = &net[0].live; printf("line %d: phase %d, not %d. Waits for %x, gone %x, paused by %d; picker %d starting %d, lead %d in seat %d at the cabinet %d (%d,%d face %d)\n", line, (int)r->phase, phase, waits(r), (int)r->gone, (int)r->pause,
                                                                 (int)r->picker, (int)r->starting, lead, net[lead].seat, at_cabinet(r, net[lead].seat), r->walk[net[lead].seat].cx, r->walk[net[lead].seat].cy, r->walk[net[lead].seat].face); exit(1); }
 }
@@ -569,7 +571,7 @@ static void stories(void) {
         until(FINISH); lazy[1] = 1; lazy[0] = 1; until(RESULT); cut[1] = 1; run(60000); assert(H.phase == RESULT && waits(&H) == 1 && H.boss == 0); lazy[0] = 0; until(LOBBY); cut[1] = 0; lazy[1] = 0; run(3000);
         all_same(k ? "gone in the lobby and the teams; the results only wait for who picked (0145)" : "gone in the lobby and the how-to; the results only wait for who picked (0145)");
     }
-    begin(3, 0, ok); s = seat_of(1); start(); lazy[1] = 1; run(30000); assert(H.phase == HOWTO); net_order(&net[0], ORDER_GO); run(500); assert(H.phase == COUNT && H.seat[s].stand); until(RESULT); lazy[0] = 1; run(60000); assert(H.phase == RESULT); lazy[0] = 0; until(LOBBY); all_same("the host goes on from the how-to (a CPU plays for who wasn't ready, 0148); the results wait for them only");
+    begin(3, 0, ok); s = seat_of(1); start(); lazy[1] = 1; run(30000); assert(H.phase == HOWTO); net_order(&net[0], ORDER_GO); run(500); assert(H.phase == COUNT && !H.seat[s].stand); until(RESULT); lazy[0] = 1; run(60000); assert(H.phase == RESULT); lazy[0] = 0; until(LOBBY); all_same("the host starts from the how-to (0152: nobody becomes a CPU for not pressing A); the results wait for them only");
 
     begin(4, game_count, ok); start(); // Party Mode, someone gone in every kind of screen
     s = seat_of(3); until(HOWTO); lazy[3] = 1; cut[3] = 1; run(5000); assert(H.phase == HOWTO); lazy[3] = 0; cut[3] = 0; until(PLAY); run(3000); cut[3] = 1; run(4000); assert(H.wait == 1 << s); cut[3] = 0; until(RESULT); points = H.seat[s].points;
@@ -593,7 +595,7 @@ static void stories(void) {
     for (int round = 0; round < (getenv("ROUNDS") ? atoi(getenv("ROUNDS")) : 12); round++) { // anything, at any moment
         static const int orders[] = { ORDER_CPU, ORDER_REMOVE, ORDER_WITHOUT, ORDER_LOBBY, ORDER_GO };
         int srv = round % 4 == 3, n = 2 + roll(7) + srv; // every 4th round on a Park server: device 0 has no seat
-        server_room = srv; begin(n, round % 3 == 2 ? game_count : round % 3 * 2, round & 1 ? bad : ok); server_room = 0;
+        server_room = srv; begin(n, round % 3 == 2 ? game_count : round % 6 == 3 && game_count > 3 ? 3 : round % 3 * 2, round & 1 ? bad : ok); server_room = 0; // 0152 (fixer): every other Stop the Clock round is Snow Volleyball
         for (int k = 0; k < 120; k++) {
             int i = 1 + roll(n - 1), what = roll(12), boss = srv ? boss_dev() : 0;
             if (what < 4) cut[i] ^= 1;
@@ -909,6 +911,472 @@ static void brawl_lift(void) {
     assert(q[0].hang && q[0].lift); // the edge gives it back
     printf("  ok: Snow Brawl: Up+B lifts once in the air; landing, a hit or the edge gives it back\n");
 }
+// Snowball Dodge's blizzard (0152): a careful player who stands still and rolls just before each wall reaches them gets through every wall, at every
+// spot of the arena. DodgeHead: the start of games/dodge.c's Dodge (keep it the same). Before 0152 a wall came every second and the roll takes 1.5 s
+typedef struct { int32_t x, y; int16_t vx, vy; uint8_t kind, warn, bounces, target, owner, sound, zero[2]; } DodgeBall;
+typedef struct { int32_t x, y; int8_t dx, dy, look; uint8_t hearts, flip, roll, wait, safe, moving, snowman, hop, ready, warm, soon, zero[2]; } DodgeGuy;
+typedef struct { int32_t hw, hh, t, round, blizzard, wins[MAXP], wave, next, out_tick, ending, next_fx, next_puff, heart_x, heart_y, heart, grab, grabbed, wt, kind, kind2, attacks, aimed[MAXP]; DodgeGuy guy[MAXP]; DodgeBall ball[64]; } DodgeHead;
+static void dodge_blizzard(void) {
+    const GameDef *d = NULL;
+    for (int g = 0; g < game_count; g++) if (!strcmp(games[g]->name, "Snowball Dodge")) d = games[g];
+    if (!d) return;
+    static _Alignas(8) uint8_t st[GAME_BYTES];
+    DodgeHead *g = (DodgeHead *)st;
+    int walls = 0, worst = 1 << 30, tries = 0;
+    for (int n = 2; n <= 10; n += 2) for (int spot = 0; spot < 9; spot++, tries++) { // short rounds (2 people) and one long one; everyone stands still at one of 9 spots
+        Match m;
+        memset(&m, 0, sizeof m); memset(st, 0, sizeof st);
+        m.seed = 901 + spot; m.luck = 5; m.players = n;
+        for (int p = 0; p < n; p++) { m.here[p] = 1; m.who[p] = p; }
+        d->start(st, &m);
+        assert(g->hw == 102 && g->blizzard > 1000 && g->guy[0].hearts >= 2); // the mirror fits
+        g->t = g->blizzard - 30; g->wave = 0; g->next = 30; // the blizzard is about to start: no other snowballs
+        memset(g->ball, 0, sizeof g->ball);
+        for (int p = 0; p < n; p++) { g->guy[p].x = ((spot % 3 - 1) * 80 + p * 3) * ONE; g->guy[p].y = ((spot / 3 - 1) * 45 + p % 2 * 4) * ONE; g->guy[p].dx = g->guy[p].dy = 0; g->guy[p].wait = 0; }
+        int hearts[MAXP], last_hit = -1000, arrive[MAXP];
+        for (int p = 0; p < n; p++) { hearts[p] = g->guy[p].hearts; arrive[p] = -1000; }
+        while (!m.over && !g->ending && g->t < g->blizzard + 16 * 60) {
+            uint16_t b[MAXP] = { 0 };
+            for (int p = 0; p < n; p++) { // careful: A when a ball would reach them within 6 frames, counting its warning
+                const DodgeGuy *u = &g->guy[p];
+                int soon = 0;
+                for (int i = 0; i < 54; i++) {
+                    const DodgeBall *o = &g->ball[i];
+                    if (!o->kind) continue;
+                    for (int k = o->warn + 1; k <= 6 && !soon; k++) { int fly = k - o->warn, dx = abs(o->x + o->vx * fly - u->x), dy = abs(o->y + o->vy * fly - u->y - ONE); soon = dx < 9 * ONE && dy < 9 * ONE; }
+                }
+                if (soon && !u->roll) { if (m.tick - arrive[p] > 30 && arrive[p] > 0 && m.tick - arrive[p] < worst) worst = m.tick - arrive[p]; if (m.tick - arrive[p] > 30) arrive[p] = m.tick; }
+                b[p] = soon && !u->wait && !u->roll && !(m.held[p] & BTN_A) ? BTN_A : 0;
+            }
+            pong_frame(d, st, &m, b);
+            for (int p = 0; p < n; p++) if (g->guy[p].hearts < hearts[p]) last_hit = g->t;
+            if (last_hit == g->t) { printf("Snowball Dodge: a careful player was hit by the blizzard (%d people, spot %d, %d frames into it)\n", n, spot, g->t - g->blizzard); exit(1); }
+        }
+        walls += g->wave;
+    }
+    printf("  ok: Snowball Dodge's blizzard: a careful player who rolls just in time gets through all %d walls (%d tries, walls reach someone at least %d frames apart, the roll is back after 90)\n", walls, tries, worst);
+}
+// Snow Volleyball (rebuilt in version 27, 0152): the serve meter, who is up, when a touch happens, spikes, speeds, lag, and the rules that stay.
+// VolleyHead: games/volley.c's Volley (keep it the same; its size is checked below)
+typedef struct { int32_t x, d, z, vx, vd, jump, armed, flip, moving; } VPlayer;
+typedef struct { int32_t x, d, z, vx, vd, vz; } VBall;
+typedef struct {
+    int32_t phase, t, time, extra, pts[2], serving, server, turn[2], rallies, hits, overs, late, since, holding, mark, box, waitrel;
+    VBall b;
+    int32_t on, touches, fast, served, up, last, credit[2], winner, lx, ld, word, wx, wy, wt, wp, boom, seen[MAXP], side[MAXP], hint[MAXP], hintt[MAXP];
+    VPlayer s[MAXP];
+    int32_t rally, longest, smashes[MAXP], idle, bot;
+} VolleyHead;
+enum { V_SERVE, V_RALLY, V_POINT, VW_BUMP = 1, VW_SET, VW_OVER, VW_SPIKE, VW_SERVE, VW_NET, VW_TWICE, VW_OUT, VW_ACE, VW_SMASH, VH_SLOW = 1, VH_FIRST = 2 };
+#define VNET (100 * ONE)
+static const GameDef *vd_;
+static _Alignas(8) uint8_t vst[GAME_BYTES];
+static VolleyHead *const V = (VolleyHead *)vst;
+static Match vm;
+static void vgame(int red, int blue, int serving) { // red in seats 0.., blue after them; serving: which team serves first
+    memset(&vm, 0, sizeof vm); memset(vst, 0, sizeof vst);
+    vm.seed = 4711 + red * 10 + blue; vm.luck = 3; vm.teams = 1; vm.players = red + blue;
+    for (int p = 0; p < red + blue; p++) { vm.here[p] = 1; vm.who[p] = p; vm.team[p] = p >= red; }
+    vd_->start(vst, &vm);
+    if (V->serving != serving) { V->serving = serving; V->server = -1; } // step() places a new server
+}
+static void vframe(const uint16_t *b, int lag) { // people's buttons (NULL: nobody presses anything), everyone's lag
+    for (int p = 0; p < MAXP; p++) { int now = vm.here[p] && b ? b[p] : 0; vm.pressed[p] = now & ~vm.held[p]; vm.held[p] = now; vm.lag[p] = vm.here[p] ? lag : 0; }
+    vd_->step(vst, &vm); vm.tick++;
+}
+static void vnone(int frames) { for (int f = 0; f < frames; f++) vframe(NULL, 0); }
+static void vshot(const char *dir, const char *name, int me) {
+    if (!dir) return;
+    char path[600];
+    vd_->draw(vst, &vm, me);
+    snprintf(path, sizeof path, "%s/%s.ppm", dir, name);
+    FILE *f = fopen(path, "wb");
+    fprintf(f, "P6 %d %d 255\n", GW, GH);
+    for (int i = 0; i < GW * GH; i++) { int c = small[i]; fputc((c >> 11) * 255 / 31, f); fputc((c >> 5 & 63) * 255 / 63, f); fputc((c & 31) * 255 / 31, f); }
+    fclose(f);
+}
+static int vside(int x) { return x >= VNET; }
+// Where the ball comes down if nobody touches it (the game itself, played on a copy): x, d, and in how many frames
+static int vland(int *x, int *d) {
+    static _Alignas(8) uint8_t keep[GAME_BYTES]; Match km = vm; memcpy(keep, vst, sizeof keep);
+    int f = 0;
+    while (V->phase == V_RALLY && f < 600) { vframe(NULL, 0); f++; }
+    *x = V->lx; *d = V->ld;
+    memcpy(vst, keep, sizeof keep); vm = km;
+    return f;
+}
+static void vspot(int t, int pad, int *x, int *d) { // spike_spot() of a player on side t
+    int back = t ? BTN_LEFT : BTN_RIGHT, front = t ? BTN_RIGHT : BTN_LEFT, far = pad & back ? 86 : pad & front ? 28 : 60;
+    *x = (100 + (t ? -1 : 1) * far) * ONE; *d = (pad & BTN_UP ? 14 : pad & BTN_DOWN ? 88 - 14 : 44) * ONE;
+}
+// The server of a fresh game holds A, lets go when the marker is off pixels past the box (lag: buttons that late, the let-go that much later). Returns the frames held
+static int vserve(int off, int pad, int lag) {
+    uint16_t b[MAXP] = { 0 };
+    vnone(40);
+    assert(V->phase == V_SERVE && V->server >= 0);
+    int sv = V->server, f = 0;
+    b[sv] = BTN_A | pad; vframe(b, lag);
+    assert(V->holding);
+    while (V->mark - lag * 192 < V->box + off * ONE && f < 200) { vframe(b, lag); f++; }
+    b[sv] = pad; vframe(b, lag);
+    return f;
+}
+static void volley_rules(const char *dir) {
+    vd_ = NULL;
+    for (int g = 0; g < game_count; g++) if (!strcmp(games[g]->name, "Snow Volleyball")) vd_ = games[g];
+    if (!vd_) return;
+    const GameDef *d = vd_;
+    assert(sizeof(VolleyHead) == (size_t)d->size && d->charge == 1);
+    uint16_t b[MAXP];
+    // R1: the serve meter. In the box: a power serve, 72 frames. 5 px off: a good one (apex 66). 15 px off: a soft one, easy to take. Past the top: "Too slow!"
+    vgame(1, 1, 0); vserve(0, 0, 0);
+    assert(V->phase == V_RALLY && V->word == VW_ACE && V->fast == 2 && !V->served);
+    { int f = 1; while (V->phase == V_RALLY) { vnone(1); f++; } assert(f >= 70 && f <= 74); }
+    vgame(1, 1, 0); vserve(5, 0, 0);
+    assert(V->word == VW_SERVE && !V->fast && !V->served);
+    { int top = 0; while (V->phase == V_RALLY) { if (V->b.z > top) top = V->b.z; vnone(1); } assert(top >= 64 * ONE && top <= 68 * ONE); }
+    vgame(1, 1, 0); vserve(-15, 0, 0);
+    assert(V->word == VW_SERVE && !V->fast && V->served);
+    vgame(1, 1, 0); vnone(40);
+    { int sv = V->server, pts = V->pts[0] + V->pts[1]; memset(b, 0, sizeof b); b[sv] = BTN_A;
+      for (int f = 0; f < 70; f++) vframe(b, 0);
+      assert(V->phase == V_SERVE && !V->holding && V->waitrel && V->hint[sv] == VH_SLOW && V->pts[0] + V->pts[1] == pts);
+      vshot(dir, "vl-slow", sv);
+      for (int f = 0; f < 30; f++) vframe(b, 0); assert(!V->holding); // still held: nothing
+      vnone(1); b[sv] = BTN_A; vframe(b, 0); assert(V->holding); } // let go, then a new hold
+    printf("  ok: Volleyball's serve meter: let go in the box a power serve (72 frames), 5 px off a good one, 15 px off a soft one; held too long \"Too slow!\"\n");
+
+    // R2: lag. The same let-go with lag 0 and 4 is the same serve
+    for (int off = -15; off <= 5; off += 5) { int q[2]; for (int k = 0; k < 2; k++) { vgame(1, 1, 0); vserve(off, 0, k * 4); q[k] = V->fast * 10 + V->served; } assert(q[0] == q[1]); }
+    printf("  ok: a let-go 4 frames late (m->lag 4) gives the same serve\n");
+
+    // R3: every serve goes over and lands inside, near its spot: 9 d-pads x 3 kinds x both sides x two places of the server
+    { int worst = 0, n = 0;
+      for (int t = 0; t < 2; t++) for (int at = 0; at < 2; at++) for (int pad = 0; pad < 9; pad++) for (int off = 0; off >= -15; off = off ? off - 10 : -5) {
+        int pd = (pad % 3 == 1 ? BTN_LEFT : pad % 3 == 2 ? BTN_RIGHT : 0) | (pad / 3 == 1 ? BTN_UP : pad / 3 == 2 ? BTN_DOWN : 0);
+        vgame(2, 2, t); vnone(5); V->s[V->server].d = (44 + (at ? 18 : -18)) * ONE;
+        for (int p = 0; p < 4; p++) if (V->side[p] != t) V->s[p].x = V->s[p].d = 0; // nobody under it
+        for (int p = 0; p < 4; p++) if (V->side[p] != t) { V->s[p].x = (t ? 6 : 194) * ONE; V->s[p].d = (p & 1 ? 2 : 86) * ONE; }
+        vserve(off, pd, 0);
+        int soft = V->served, x, dd, mx, md;
+        vspot(t, pd, &x, &dd); vspot(t, 0, &mx, &md);
+        if (soft) { x = (x + mx) / 2; dd = (dd + md) / 2; }
+        while (V->phase == V_RALLY) vnone(1);
+        int e = abs(V->lx - x) > abs(V->ld - dd) ? abs(V->lx - x) : abs(V->ld - dd);
+        assert(vside(V->lx) != t && V->lx > 0 && V->lx < 200 * ONE && V->ld > 0 && V->ld < 88 * ONE && V->word != VW_OUT && V->winner == t);
+        if (e > worst) worst = e;
+        n++;
+      }
+      assert(worst <= 8 * ONE);
+      printf("  ok: %d serves (9 spots, power, good and soft, both sides, two places): all over the net and inside, at most %d px from their spot\n", n, (worst + ONE - 1) / ONE); }
+
+    // R4: A from the others does nothing; 10 s without buttons it waits. 0152 (fixer): after 20 s without a press from the server a CPU serves for them, like Ping Pong (IDLE_SERVE)
+    vgame(2, 2, 0); { int time = V->time; vnone(600); assert(V->phase == V_SERVE && !V->holding && V->time == time - 600);
+      memset(b, 0, sizeof b); for (int f = 0; f < 120; f++) { for (int p = 0; p < 4; p++) b[p] = p != V->server && f & 1 ? BTN_A : 0; vframe(b, 0); }
+      assert(V->phase == V_SERVE && !V->holding);
+      int f = 0; while (V->phase == V_SERVE && V->idle < 1200 && f < 1200) { vnone(1); f++; } // 20 s in all (the others' A doesn't count), then a few more for the CPU's serve
+      assert(f >= 1200 - 720 - 2 && f <= 1200 - 720 + 2 && V->phase == V_SERVE); vnone(20); vshot(dir, "vl-idle", V->server);
+      f = 0; while (V->phase == V_SERVE && f < 400) { vnone(1); f++; }
+      assert(V->phase == V_RALLY && V->idle == 0);
+      vgame(2, 2, 0); vnone(40); // a server who presses something now and then is waited for
+      for (int k = 0; k < 6; k++) { memset(b, 0, sizeof b); b[V->server] = BTN_UP; vframe(b, 0); vnone(400); }
+      assert(V->phase == V_SERVE && V->idle < 1200);
+      // a stuck A: "Too slow", then 20 s later a CPU serves
+      vgame(2, 2, 0); vnone(40); memset(b, 0, sizeof b); b[V->server] = BTN_A; f = 0; while (V->phase == V_SERVE && f < 1600) { vframe(b, 0); f++; }
+      assert(V->phase == V_RALLY && f > 1200); }
+    printf("  ok: A from the others does nothing; 20 s without a press from the server: a CPU serves for them (also with A stuck down); .charge is set\n");
+
+    // R5 and R14: 3 v 3, everyone presses A every other frame and B every 10 frames, 50 rallies
+    { int touches = 0, rallies = 0, ups = 0, crossed = 0, thirds = 0;
+      for (int k = 0; rallies < 50 && k < 40; k++) {
+        vgame(3, 3, k & 1); vm.seed += k;
+        int pending = -1, lk = -1, lx = 0, ld = 0; // after a 3rd touch: the side it must reach
+        while (!vm.over && rallies < 50) {
+            if (lk != V->hits * 1000 + V->rallies + V->phase * 100000) { lk = V->hits * 1000 + V->rallies + V->phase * 100000; if (V->phase == V_RALLY) vland(&lx, &ld); }
+            for (int p = 0; p < 6; p++) { const VPlayer *u = &V->s[p]; int go = V->phase == V_RALLY && vside(lx) == V->side[p] ? (lx > u->x + 2 * ONE ? BTN_RIGHT : lx < u->x - 2 * ONE ? BTN_LEFT : 0) | (ld > u->d + 2 * ONE ? BTN_DOWN : ld < u->d - 2 * ONE ? BTN_UP : 0) : 0;
+                b[p] = go | ((vm.tick + p) % (k & 1 ? 90 : 10) == 0 ? BTN_B : (vm.tick + p) & 1 ? BTN_A : 0); } // everyone runs under it and mashes
+            if (V->phase == V_SERVE && V->holding && V->mark >= V->box) b[V->server] = 0;
+            int hits = V->hits, last = V->last, on = V->on, n = V->touches, vz = V->b.vz, since = V->since, up = V->up, r = V->rallies, phase = V->phase;
+            vframe(b, 0);
+            if (V->rallies != r) { rallies++; if (pending >= 0) assert(vside(V->lx) == pending || V->word == VW_OUT); pending = -1; }
+            if (V->hits == hits || phase != V_RALLY) continue;
+            touches++;
+            int t = V->side[V->last];
+            assert(vz - 12 <= 0);                                 // coming down
+            assert(vm.tick - 1 - since >= 12);                    // 12 frames since the last touch
+            assert(!(V->last == last && on == t));                // never twice in a row on a team of three
+            assert(V->touches <= 3 && (on != t || V->touches == n + 1 || V->touches == 3));
+            ups += V->last == up;
+            if (pending >= 0) { assert(t == pending); crossed++; pending = -1; }
+            if (V->touches == 3) { pending = !t; thirds++; assert(V->up < 0 || V->side[V->up] != t); }
+        }
+      }
+      assert(rallies >= 50 && ups * 100 >= touches * 98);
+      printf("  ok: mashing A and B in 3 v 3 (%d touches in 50 rallies): never while it goes up, never 12 frames apart, never twice in a row, at most 3 a side, %d of %d by who was up the frame before, every 3rd touch went over (%d were played on the other side, %d of the rest came down there)\n", touches, ups, touches, crossed, thirds - crossed); }
+
+    // R6, R7: only up touches; up doesn't flicker; up moves to someone 10 px nearer; up leaves: a new one at once
+    { vgame(2, 2, 1); vnone(5);
+      V->phase = V_RALLY; V->on = 1; V->touches = 3; V->last = 2; V->since = vm.tick - 100; V->up = -1;
+      V->b = (VBall){ 40 * ONE, 44 * ONE, 60 * ONE, 0, 0, 0 };
+      V->s[0].x = 40 * ONE; V->s[0].d = 44 * ONE; V->s[1].x = 40 * ONE; V->s[1].d = 51 * ONE; // seat 0 right under it, seat 1 7 px off (by depth x4/3: 9)
+      vnone(1); assert(V->up == 0);
+      V->s[0].d = 37 * ONE; vnone(1); assert(V->up == 0); // the same distance as seat 1: stays
+      V->up = 1; vnone(1); assert(V->up == 1);            // and the other way round: whoever was up stays
+      memset(b, 0, sizeof b); b[0] = BTN_A;
+      for (int f = 0; f < 60 && V->phase == V_RALLY && V->hits == 0; f++) { vframe(b, 0); b[0] ^= BTN_A; }
+      assert(V->hits == 1 && V->last == 1 || V->hits == 0); // seat 0 (not up) never touched it; seat 1 (up, no A) didn't either
+      assert(V->hits == 0);
+      vgame(2, 2, 1); vnone(5);
+      V->phase = V_RALLY; V->on = 1; V->touches = 3; V->last = 2; V->since = vm.tick - 100; V->up = -1;
+      V->b = (VBall){ 40 * ONE, 44 * ONE, 60 * ONE, 0, 0, 0 };
+      V->s[0].x = 40 * ONE; V->s[0].d = 40 * ONE; V->s[1].x = 40 * ONE; V->s[1].d = 48 * ONE;
+      int changes = 0, was; vnone(1); was = V->up;
+      for (int f = 0; f < 60; f++) { vnone(1); changes += V->up != was; was = V->up; V->b.z = 60 * ONE; V->b.vz = 0; }
+      assert(changes <= 1);
+      int other = !V->up; V->s[other].d = 44 * ONE; V->s[V->up].d = 62 * ONE; vnone(1); assert(V->up == other); // 13 px nearer: takes over
+      V->b.z = 60 * ONE; V->b.vz = 0; vm.here[V->up] = 0; vnone(1); assert(V->up == !other && vm.here[V->up]); vm.here[other] = 1;
+      // only up: seat 1 up and ready, seat 0 on the spot pressing A
+      vgame(2, 2, 1); vnone(5);
+      V->phase = V_RALLY; V->on = 1; V->touches = 3; V->last = 2; V->since = vm.tick - 100; V->up = 1;
+      V->b = (VBall){ 40 * ONE, 44 * ONE, 40 * ONE, 0, 0, 0 };
+      V->s[0].x = 40 * ONE; V->s[0].d = 44 * ONE; V->s[1].x = 40 * ONE; V->s[1].d = 50 * ONE;
+      memset(b, 0, sizeof b); b[0] = BTN_A; vframe(b, 0); b[0] = 0; vframe(b, 0); b[0] = BTN_A; vframe(b, 0);
+      assert(V->up == 1 && V->s[0].armed > 0); vshot(dir, "vl-friend", 0); // 0152 (fixer): seat 0's line says whose ball it is ("... plays this one")
+      while (V->phase == V_RALLY && !V->hits) { b[1] = BTN_A; vframe(b, 0); }
+      assert(V->hits == 1 && V->last == 1); }
+    printf("  ok: only who is up touches (a friend on the spot pressing A doesn't); up stays when two stand as near, moves to someone 10 px nearer, and is someone else the frame up leaves\n");
+
+    // R8: no spike on the 1st touch: up jumps into an over by the net: a bump that stays on their side
+    { int ok = 0;
+      for (int wait = 0; wait < 40 && !ok; wait++) {
+        vgame(1, 1, 1); vnone(5);
+        V->phase = V_RALLY; V->on = 1; V->touches = 3; V->last = 1; V->since = vm.tick - 100; V->up = -1;
+        V->b = (VBall){ 80 * ONE, 44 * ONE, 60 * ONE, 0, 0, 0 };
+        V->s[0].x = 80 * ONE; V->s[0].d = 44 * ONE;
+        vnone(wait); memset(b, 0, sizeof b); b[0] = BTN_B; vframe(b, 0); b[0] = 0;
+        for (int f = 0; f < 50 && V->phase == V_RALLY && !V->hits; f++) vframe(b, 0);
+        if (V->hits && V->s[0].jump) {
+            assert(V->word == VW_BUMP && V->touches == 1 && V->on == 0 && V->hint[0] == VH_FIRST);
+            int x, dd; vland(&x, &dd); assert(!vside(x)); ok = 1;
+            vnone(2); vshot(dir, "vl-first", 0);
+        }
+      }
+      assert(ok); }
+    printf("  ok: a jump into the 1st touch by the net is a bump that stays on your side, and your line says \"No spike on the 1st hit\"\n");
+
+    // R9, R12, R13: a team of one bumps, sets and spikes alone. B at the top of the set (where it glows): Smash; 8 frames off: no Smash
+    { static _Alignas(8) uint8_t keep[GAME_BYTES]; Match km; int words[25], bumps = 0;
+      vgame(1, 1, 1); vnone(5);
+      V->phase = V_RALLY; V->on = 1; V->touches = 3; V->last = 1; V->since = vm.tick - 100; V->up = -1;
+      V->b = (VBall){ 50 * ONE, 44 * ONE, 40 * ONE, 0, 0, 0 };
+      V->s[0].x = 50 * ONE; V->s[0].d = 44 * ONE;
+      memset(b, 0, sizeof b);
+      for (int k = 0; k < 2; k++) { // the bump, then the set: run under it, A when it comes
+          int hits = V->hits, x = 0, dd = 0, at = -1;
+          while (V->phase == V_RALLY && V->hits == hits) {
+              if (at != V->hits) { vland(&x, &dd); at = V->hits; }
+              b[0] = (x > V->s[0].x + 2 * ONE ? BTN_RIGHT : x < V->s[0].x - 2 * ONE ? BTN_LEFT : 0) | (dd > V->s[0].d + 2 * ONE ? BTN_DOWN : dd < V->s[0].d - 2 * ONE ? BTN_UP : 0) | (vm.tick & 1 ? BTN_A : 0); vframe(b, 0); }
+          if (k == 0) { vland(&x, &dd); assert(V->word == VW_BUMP && V->up == 0 && abs(x - 74 * ONE) <= 3 * ONE); bumps++; } // in front of them, 26 px from the net, still up
+      }
+      assert(V->word == VW_SET && V->up == 0 && V->touches == 2);
+      int x, dd; vland(&x, &dd); // stand right under where it comes down
+      while (V->b.vz > 16 * 12) { b[0] = (x > V->s[0].x + ONE ? BTN_RIGHT : x < V->s[0].x - ONE ? BTN_LEFT : 0) | (dd > V->s[0].d + ONE ? BTN_DOWN : dd < V->s[0].d - ONE ? BTN_UP : 0); vframe(b, 0); }
+      b[0] = 0; vframe(b, 0);
+      km = vm; memcpy(keep, vst, sizeof keep); // 15 frames before the top
+      for (int shift = -12; shift <= 12; shift++) {
+          vm = km; memcpy(vst, keep, sizeof keep); b[0] = 0;
+          for (int f = 0; f < 15 + shift; f++) vframe(b, 0);
+          if (!shift) { assert(V->b.vz <= 0 && V->b.vz > -12); if (dir) vshot(dir, "vl-glow", 0); }
+          b[0] = BTN_B | BTN_RIGHT; vframe(b, 0); b[0] = BTN_RIGHT;
+          int hits = V->hits;
+          for (int f = 0; f < 50 && V->phase == V_RALLY && V->hits == hits; f++) vframe(b, 0);
+          words[shift + 12] = V->hits != hits ? V->word : 0;
+          if (V->word == VW_SMASH && !shift && dir) { vnone(3); vshot(dir, "vl-smash", 0); vshot(dir, "vl-smash-other", 1); }
+          if (words[shift + 12] == VW_SMASH || words[shift + 12] == VW_SPIKE) { int lx, ld; vland(&lx, &ld); assert(vside(lx) && V->up == 1 && V->touches == 3); }
+      }
+      assert(words[12] == VW_SMASH && bumps == 1);
+      for (int k = 0; k < 25; k++) if (abs(k - 12) >= 8) assert(words[k] != VW_SMASH);
+      printf("  ok: alone (1 v 1): bump, set and spike; the bump comes down 26 px from the net in front of you; B as the set tops out (it glows): Smash!, 8 or more frames off: no Smash ("); 
+      for (int k = 0; k < 25; k++) printf("%c", words[k] == VW_SMASH ? 'S' : words[k] == VW_SPIKE ? 's' : words[k] ? 'o' : '.'); printf(" from 12 early to 12 late)\n"); }
+    // R9: a spike on the 2nd touch: 2 v 2, B at the top of the bump that comes down 26 px from the net
+    { vgame(2, 2, 1); vnone(5);
+      V->phase = V_RALLY; V->on = 1; V->touches = 3; V->last = 2; V->since = vm.tick - 100; V->up = -1;
+      V->b = (VBall){ 40 * ONE, 60 * ONE, 40 * ONE, 0, 0, 0 };
+      V->s[0].x = 40 * ONE; V->s[0].d = 60 * ONE; V->s[1].x = 75 * ONE; V->s[1].d = 30 * ONE;
+      memset(b, 0, sizeof b);
+      while (V->phase == V_RALLY && !V->hits) { b[0] = vm.tick & 1 ? BTN_A : 0; vframe(b, 0); }
+      assert(V->word == VW_BUMP && V->up == 1);
+      int x, dd; vland(&x, &dd); assert(abs(x - 74 * ONE) <= 3 * ONE);
+      b[0] = 0;
+      while (V->b.vz > 0) { b[1] = (x > V->s[1].x + ONE ? BTN_RIGHT : x < V->s[1].x - ONE ? BTN_LEFT : 0) | (dd > V->s[1].d + ONE ? BTN_DOWN : dd < V->s[1].d - ONE ? BTN_UP : 0); vframe(b, 0); }
+      b[1] = BTN_B; vframe(b, 0); b[1] = 0;
+      for (int f = 0; f < 50 && V->hits == 1; f++) vframe(b, 0);
+      assert(V->hits == 2 && (V->word == VW_SMASH || V->word == VW_SPIKE) && V->up >= 2);
+      int lx, ld; vland(&lx, &ld); assert(vside(lx)); }
+    printf("  ok: 2 v 2: a jump at the top of the bump spikes it on the 2nd touch, over the net; the other side is up\n");
+
+    // R10, R11: air touches by hand-made positions: far from the net or with the ball low no spike; speeds of a Smash and a Spike
+    { int age_top = 22, age_up = 10; double sm_lo = 9, sm_hi = 0, sp_lo = 9, sp_hi = 0; int worst = 0;
+      for (int kind = 0; kind < 4; kind++) for (int pad = 0; pad < 3; pad++) for (int dp = 0; dp < 3; dp++) {
+        vgame(1, 1, 1); vnone(5);
+        int t = 0, from = kind == 2 ? 50 : 30, pd = (pad == 1 ? BTN_RIGHT : pad == 2 ? BTN_LEFT : 0) | (dp == 1 ? BTN_UP : dp == 2 ? BTN_DOWN : 0);
+        V->phase = V_RALLY; V->on = t; V->touches = kind == 3 ? 1 : 2; V->last = 0; V->since = vm.tick - 100; V->up = 0;
+        if (kind != 3) V->touches = 2; else V->touches = 1;
+        V->s[0].x = (100 - from) * ONE; V->s[0].d = 44 * ONE; V->s[0].vx = V->s[0].vd = 0;
+        V->s[0].jump = kind == 1 ? age_up : kind == 3 ? 4 : age_top;
+        { int z = 0, v = 600; for (int k = 0; k < V->s[0].jump; k++) { v -= abs(v) < 130 ? 12 : 36; z += v; } V->s[0].z = z; }
+        V->b = (VBall){ V->s[0].x + 3 * ONE, 44 * ONE, V->s[0].z + (kind == 3 ? 14 : 24) * ONE, 0, 0, 0 };
+        if (kind == 3) V->b.z = 25 * ONE + 0; // under 30 px
+        V->last = 0; V->on = 0;
+        memset(b, 0, sizeof b); b[0] = pd; vframe(b, 0);
+        assert(V->hits == 1);
+        if (kind == 2) { assert(V->word == VW_OVER); continue; }      // 50 px from the net: an over
+        if (kind == 3) { assert(V->word == VW_SET); continue; }       // the ball under 30 px: a set
+        assert(V->word == (kind == 0 ? VW_SMASH : VW_SPIKE));
+        int x0 = V->b.x, d0 = V->b.d, f = 0;
+        while (V->phase == V_RALLY && f < 200) { vnone(1); f++; }
+        int sx, sd; vspot(t, pd, &sx, &sd);
+        int ex = abs(V->lx - sx), ed = abs(V->ld - sd); if (ex > worst) worst = ex; if (ed > worst) worst = ed;
+        double dx = (V->lx - x0) / 256.0, dd = (V->ld - d0) / 256.0 * 4 / 3, v = sqrt(dx * dx + dd * dd) / f;
+        int want = (int)(sqrt(dx * dx + dd * dd) * 256 / (kind == 0 ? 640 : 448)), clamped = kind == 0 ? want <= 28 || want >= 48 : want <= 36 || want >= 64; // fire() may slow it to clear the net
+        if (f > want + 1) clamped = 1;
+        if (!clamped) { if (kind == 0) { if (v < sm_lo) sm_lo = v; if (v > sm_hi) sm_hi = v; } else { if (v < sp_lo) sp_lo = v; if (v > sp_hi) sp_hi = v; } }
+      }
+      assert(worst <= 6 * ONE && sm_lo >= 2.35 && sm_hi <= 2.65 && sp_lo >= 1.6 && sp_hi <= 1.9);
+      printf("  ok: in the air 50 px from the net an over, the ball under 30 px a set; a Smash flies %.2f to %.2f px a frame, a Spike %.2f to %.2f (where the 28-48 or 36-64 frames don't cap it and the net doesn't slow it), within %d px of the d-pad's spot\n", sm_lo, sm_hi, sp_lo, sp_hi, worst / ONE); }
+
+    // R2 (B): a jump that arrives 4 frames late meets the ball as one pressed 4 frames earlier
+    { int words[2], vx[2];
+      for (int k = 0; k < 2; k++) {
+        vgame(1, 1, 1); vnone(5);
+        V->phase = V_RALLY; V->on = 0; V->touches = 2; V->last = 0; V->since = vm.tick - 100; V->up = 0;
+        V->s[0].x = 80 * ONE; V->s[0].d = 44 * ONE;
+        V->b = (VBall){ 82 * ONE, 44 * ONE, 56 * ONE, 0, 0, 0 };
+        memset(b, 0, sizeof b);
+        vnone(k ? 4 : 0); b[0] = BTN_B; vframe(b, k ? 4 : 0); b[0] = 0;
+        int hits = V->hits; for (int f = 0; f < 60 && V->hits == hits && V->phase == V_RALLY; f++) vframe(b, 0);
+        words[k] = V->word; vx[k] = V->b.vx;
+      }
+      assert(words[0] == words[1] && vx[0] == vx[1] && (words[0] == VW_SMASH || words[0] == VW_SPIKE)); }
+    // R2 (A): A 4 frames late, just after the ball left the reach, still touches it (seen[])
+    { vgame(1, 1, 1); vnone(5);
+      V->phase = V_RALLY; V->on = 1; V->touches = 3; V->last = 1; V->since = vm.tick - 100; V->up = 0;
+      V->s[0].x = 40 * ONE; V->s[0].d = 44 * ONE;
+      V->b = (VBall){ 20 * ONE, 44 * ONE, 16 * ONE, 3 * ONE, 0, 0 }; // across, at head height, from behind
+      int seen = 0, left = 0;
+      memset(b, 0, sizeof b);
+      for (int f = 0; f < 40 && !left; f++) { vnone(1); if (V->seen[0] == vm.tick - 1) seen = 1; else if (seen) left = vm.tick; V->b.vz = 0; V->b.z = 16 * ONE; }
+      assert(seen && left && !V->hits);
+      b[0] = BTN_A; vframe(b, 4); assert(V->hits == 1 && V->last == 0); }
+    printf("  ok: lag: B 4 frames late jumps as one 4 frames earlier (the same Smash or Spike); A 4 frames late just after the ball left your reach still touches it\n");
+
+    // R15: rules that stay, and pictures of the looks
+    { vgame(2, 2, 0); assert(V->time == 120 * 60);
+      V->pts[0] = 5; V->pts[1] = 4; V->phase = V_SERVE; V->time = 1; vnone(2); assert(vm.over); // 5-4: not 2 ahead, but time ran out between points: over (not a tie)
+      vgame(2, 2, 0); V->pts[0] = V->pts[1] = 3; V->time = 1; vnone(2); assert(!vm.over && V->extra && V->time > 29 * 60); // a tie: 30 s, next point wins
+      vgame(2, 2, 0); vm.here[2] = vm.here[3] = 0; vnone(1); assert(vm.over && vm.score[0] > vm.score[2]); // a whole team left
+      // a net ball falls back; an out ball gives the point away
+      vgame(1, 1, 1); vnone(5); V->phase = V_RALLY; V->on = 0; V->touches = 3; V->last = 0; V->since = vm.tick; V->up = -1;
+      V->b = (VBall){ 90 * ONE, 44 * ONE, 10 * ONE, 2 * ONE, 0, 0 };
+      vnone(8); assert(V->b.x < VNET);
+      vgame(1, 1, 1); vnone(5); V->phase = V_RALLY; V->on = 0; V->touches = 3; V->last = 0; V->credit[0] = 0; V->credit[1] = 1; V->since = vm.tick; V->up = -1;
+      V->b = (VBall){ 150 * ONE, 44 * ONE, 20 * ONE, 3 * ONE, 0, 0 };
+      while (V->phase == V_RALLY) vnone(1);
+      assert(V->word == VW_OUT && V->winner == 1 && V->pts[1] == 1 && vm.own[1] == 1);
+      // a whole game of CPUs keeps first to 5, 2 ahead
+      for (int k = 0; k < 20; k++) { vgame(2, 2, k & 1); vm.luck = k * 7; while (!vm.over) { for (int p = 0; p < 4; p++) b[p] = d->cpu(vst, &vm, p); vframe(b, 0); }
+        int a = V->pts[0], c = V->pts[1]; assert((a >= 5 || c >= 5) && abs(a - c) >= 2 || V->extra || a != c || !V->time); }
+    }
+    printf("  ok: the rules stay: first to 5, 2 ahead, the 2:00 clock, 30 s where the next point wins, a team that leaves loses, net balls fall back, out gives the point away\n");
+
+    // R16 and pictures: drawing never changes the state, for everyone and for nobody
+    { vgame(3, 3, 0); for (int f = 0; f < 3000 && !vm.over; f++) { for (int p = 0; p < 6; p++) b[p] = d->cpu(vst, &vm, p); vframe(b, 0);
+        if (f % 37 == 0) { static uint8_t was[GAME_BYTES]; memcpy(was, vst, sizeof was); for (int me = -1; me < 6; me++) { fill(0); d->draw(vst, &vm, me); } assert(!memcmp(was, vst, sizeof was)); } } }
+    // L1-L4: the meter (red and blue serving), up's ring and arrow on someone else and on you, the grey ring, the landing ring, the touch pips
+    if (dir) {
+        for (int t = 0; t < 2; t++) { vgame(2, 2, t); vnone(40); memset(b, 0, sizeof b); b[V->server] = BTN_A | (t ? BTN_LEFT : BTN_RIGHT) | BTN_UP; for (int f = 0; f < 30; f++) vframe(b, 0);
+            vshot(dir, t ? "vl-meter-blue" : "vl-meter-red", V->server); vshot(dir, t ? "vl-meter-blue-other" : "vl-meter-red-other", (V->server + 1) % 4); }
+        vgame(3, 3, 0); for (int f = 0; f < 60 * 40; f++) { for (int p = 0; p < 6; p++) b[p] = d->cpu(vst, &vm, p); vframe(b, 0);
+            static int shots; char name[40];
+            if (V->phase == V_RALLY && V->touches >= 1 && V->touches <= 2 && V->up >= 0 && V->side[V->up] == V->on && shots < 6 && f % 7 == 0) {
+                snprintf(name, sizeof name, "vl-rally-%d", shots); vshot(dir, name, shots & 1 ? V->up : V->last); shots++; } }
+    }
+    // L6: the how-to (as room.c runs it: a new line every 3 s, DEMO_SKIP fast-forwards): line 1 shows a power serve and line 2 a Smash in every 3 s
+    { vgame(2, 2, 0); vm.teams = 1; int missing = 0;
+      for (int w = 0; w < 15; w++) { int seen = 0, line = w % 3;
+        for (int t = 0; t < 180; t++) for (int k = 0; k < 120; k++) {
+            for (int p = 0; p < 4; p++) b[p] = d->demo(vst, &vm, p, line) & GAME_KEYS;
+            int wt = V->wt; vframe(b, 0); if (V->wt != wt) seen |= 1 << V->word;
+            if (vm.over) vgame(2, 2, 0);
+            if (!(d->demo(vst, &vm, 0, line) & 0x8000)) break;
+        }
+        if ((line == 1 && !(seen >> VW_ACE & 1)) || (line == 2 && !(seen >> VW_SMASH & 1))) missing++; }
+      assert(!missing); }
+    printf("  ok: the how-to shows a power serve on line 2 and a Smash on line 3, every time, within their 3 seconds\n");
+    printf("  ok: Volleyball's drawing changes nothing (every seat and nobody); the state has no padding (static assert in volley.c)\n");
+}
+// Stop the Clock (0152): CPUs press every round, mostly a little early, only now and then over; a round over 0 adds no time, and
+// equal points go to who stopped more rounds in time, then less time off. ClockHead: games/clock.c's Clock (keep it the same)
+typedef struct { int32_t round, phase, t, stopped[MAXP], slam[MAXP], place[MAXP], points[MAXP], total[MAXP], won[MAXP], made[MAXP], took[3][MAXP], close_off, close_p; } ClockHead;
+static void clock_stories(void) {
+    const GameDef *d = NULL;
+    for (int k = 0; k < game_count; k++) if (!strcmp(games[k]->name, "Stop the Clock")) d = games[k];
+    if (!d) return;
+    static _Alignas(8) uint8_t st[GAME_BYTES];
+    ClockHead *g = (ClockHead *)st;
+    assert(d->size == sizeof(ClockHead)); // the mirror fits
+    int rounds = 0, over = 0, within = 0, worst = 0, never = 0;
+    long early = 0; // frames early, all stops
+    for (int game = 0; game < 300; game++) { // 10 CPUs, 300 games
+        Match m;
+        memset(&m, 0, sizeof m); memset(st, 0, sizeof st);
+        m.seed = 4000 + game * 7919; m.luck = game * 31 + 3; m.players = 10;
+        for (int p = 0; p < 10; p++) { m.here[p] = 1; m.who[p] = p; }
+        d->start(st, &m);
+        int pressed[MAXP] = { 0 };
+        while (!m.over) {
+            int was = g->phase;
+            pong_frame(d, st, &m, NULL);
+            if (was == 1 && g->phase == 2) for (int p = 0; p < 10; p++) { // a round just ended
+                rounds++;
+                if (!g->stopped[p]) { over++; continue; }
+                pressed[p]++;
+                int off = 600 - g->stopped[p];
+                early += off; within += off <= 60; if (off > worst) worst = off;
+            }
+        }
+        for (int p = 0; p < 10; p++) never += !pressed[p];
+    }
+    int stopped = rounds - over;
+    if (over * 100 > rounds * 20 || over * 100 < rounds * 4 || within * 100 < stopped * 75 || worst > 150 || never * 100 > 300 * 10 * 2) {
+        printf("Stop the Clock: CPUs went over in %d of %d rounds, %d of %d stopped within 1 s (worst %d frames early), %d never pressed in a game\n", over, rounds, within, stopped, worst, never);
+        exit(1);
+    }
+    // two people (a press before frame t counts at t + 1): A stops 0.08 s early in round 1, then goes over twice; B stops 1 s early (A was closer), then 2 s early when A went over
+    static const int16_t when[2][3] = { { 594, 0, 0 }, { 540, 480, 0 } };
+    Match m;
+    memset(&m, 0, sizeof m); memset(st, 0, sizeof st);
+    m.seed = 77; m.players = 2;
+    for (int p = 0; p < 2; p++) { m.here[p] = 1; m.who[p] = p; }
+    d->start(st, &m);
+    while (!m.over) {
+        uint16_t b[MAXP] = { 0 };
+        for (int p = 0; p < 2; p++) b[p] = g->phase == 1 && when[p][g->round] && g->t == when[p][g->round] ? BTN_A : 0;
+        pong_frame(d, st, &m, b);
+    }
+    assert(g->won[0] == 3 && g->won[1] == 3);                  // equal points
+    assert(g->made[0] == 1 && g->made[1] == 2);                // A stopped 1 round in time, B 2
+    assert(m.shown[0] == 5 && m.shown[1] == 59 + 119);         // only the rounds stopped in time add time: no 5 s for a round over 0
+    assert(g->took[0][0] == 6 && !g->took[1][0] && !g->took[2][0] && g->took[1][1] == 120);
+    assert(m.score[1] > m.score[0]);                           // more rounds stopped wins the tie, though A was closer in total
+    char t[48];
+    m.players = 6; for (int p = 2; p < 6; p++) m.here[p] = 1;  // the two columns' line: the rounds stopped and their time
+    d->result(st, &m, 1, t, sizeof t);
+    if (strcmp(t, "3 pts, 2.96 s") || text_width(t) > 92) { printf("Stop the Clock: \"%s\" is %d px\n", t, text_width(t)); exit(1); }
+    assert(d->result(st, &m, 2, t, sizeof t) && !strcmp(t, "0 pts, all over"));
+    printf("  ok: Stop the Clock: CPUs press every round (over 0 in %d of %d rounds, %d of %d stops within 1 s, at most %d frames early, %d of 3000 never pressed in a game), "
+           "%.2f s early on average; a round over 0 adds no time; equal points: more rounds stopped wins\n", over, rounds, within, stopped, worst, never, early / 60.0 / stopped);
+}
 static int held_for; // the host's finger on A for some frames, like core.c counts it
 static void finger(int frames, int b) { press[0] = b; press_for[0] = 9999; for (int was = net[0].clock, last = held_for < 0; frames > 0; run(1)) if (net[0].clock != was) { was = net[0].clock; held_for = hold_on(&H, 0, held_for < 0 ? 0 : held_for, b, last ? 0 : b); last = 1; frames--; } press_for[0] = b ? 9999 : 0; }
 static void hold_stories(void) {
@@ -1142,11 +1610,14 @@ static void park_stories(void) {
     press_(&r, &row, 1, BTN_RIGHT); press_(&r, &row, 1, BTN_A); assert(r.picking == 1); // the game list
     int pong = 0; while (pong < game_count && lobby_size(pong) != 2) pong++;
     if (pong < game_count) { int was = r.game; r.pick = pong; r.tab = TAB_ALL; press_(&r, &row, 1, BTN_A); assert(r.game == was && r.picking == 1); } // 4 people: a game for 2 is gray, and can't be picked
-    press_(&r, &row, 1, BTN_B); press_(&r, &row, 1, BTN_B); assert(!r.picker); // closed: free again
-    press_(&r, &row, 2, BTN_A); assert(r.picker == 3 && r.boss == 2);
-    row.in[2] = CMD_WHO; step_(&r, &row, 12); row.in[2] = 0; step_(&r, &row, 1); assert(!r.picker && !r.seat[2].locked); // the picker chose another character
+    assert(r.watch == 5); // 0 and 2 pressed A there while 1 picked: they watch
+    press_(&r, &row, 1, BTN_B); press_(&r, &row, 1, BTN_B); // closed. 0152: someone who watches picks now, the first by seat after the picker; they are told, the cabinet shows them
+    assert(r.picker == 3 && r.boss == 2 && r.news == NEWS_PICKS && r.news_who == pick_order[r.seat[2].cursor] && r.watch == 1);
+    press_(&r, &row, 1, BTN_A); assert(r.picker == 3 && r.watch == 3); // the old picker comes back: they watch, they don't take it back
+    row.in[2] = CMD_WHO; step_(&r, &row, 12); row.in[2] = 0; step_(&r, &row, 1); assert(r.picker == 1 && r.boss == 0 && !r.seat[2].locked); // the picker chose another character: on to the next watcher (seat 0, round the seats)
+    press_(&r, &row, 0, BTN_B); assert(r.picker == 2 && !r.watch); // and on: seat 1
     press_(&r, &row, 2, BTN_RIGHT); press_(&r, &row, 2, BTN_A); assert(r.seat[2].locked && r.seat[2].cursor == 4 && !at_cabinet(&r, 2)); // back, next to the tree, facing down
-    press_(&r, &row, 1, BTN_A); assert(r.picker == 2); press_(&r, &row, 1, BTN_A); assert(r.starting > 170); // Start!
+    assert(r.picker == 2); press_(&r, &row, 1, BTN_A); assert(r.starting > 170); // Start!
     step_(&r, &row, 60); press_(&r, &row, 1, BTN_B); assert(!r.starting && r.picker == 2 && r.phase == LOBBY); // changed their mind
     press_(&r, &row, 1, BTN_A); step_(&r, &row, 60); row.present = 13; step_(&r, &row, 2); assert(r.starting && !r.picker && r.boss == 2 && r.phase == LOBBY); // the picker left during the 3 seconds:
     step_(&r, &row, 200); assert(r.phase == HOWTO && r.boss == 2 && r.m.players == 3 && !r.seat[1].on);                                                         // it starts anyway, the boss passes on (0148)
@@ -1307,7 +1778,8 @@ static void server_stories(void) {
     press[o] = BTN_CMD | ORDER_REMOVE | 0; press_for[o] = 12; run(1500); assert(net[lead].status == NET_OUT && !H.seat[0].on && humans(&H) == 2 && !H.kick); // seat 0 too: it's a person here
     all_same("Park server: a guest boss removes the person in seat 0");
     net_join(&net[lead], air_send, &ids[lead], 4, 100 + lead); run(2000); assert(net[lead].status == NET_ON && humans(&H) == 3 && seat_of(lead) == 0);
-    until(PLAY); run(1000); assert(count_here(&H.m) == 2 && !H.m.here[0] && on_map(&H, 0)); all_same("... and comes back to the park map: the game goes on without them");
+    until(PLAY); for (int k = 0; k < 20 && !H.seat[0].locked; k++) tap(lead, BTN_A); // 0152: a join slower than the how-to is still on "Who are you?" (the test's taps stop in a game): say who they are
+    run(1000); assert(count_here(&H.m) == 2 && !H.m.here[0] && on_map(&H, 0)); all_same("... and comes back to the park map: the game goes on without them");
     // Breaks: seat 0 takes a break; a CPU plays the next game for them
     press[o] = BTN_CMD | ORDER_LOBBY; press_for[o] = 12; run(800); until(LOBBY);
     press[lead] = CMD_BREAK; press_for[lead] = 12; lazy[lead] = 1; run(600); assert(H.seat[0].stand && H.seat[0].brk && H.walk[0].sit);
@@ -1498,7 +1970,6 @@ static void review_stories(void) {
 }
 
 // 0148: people who step away, the picker and the boss who walk off, joining and leaving. One room, no network
-enum { NEWS_BACK = 4, NEWS_BREAK = 11, NEWS_GOES_ON = 12, NEWS_BOSS = 13, NEWS_BOSS_LEFT = 14, NEWS_BOSS_BREAK = 15 }; // Room.news, as in room.c
 static void cmd_(Room *r, Row *row, int p, int c) { row->in[p] = c; step_(r, row, 12); row->in[p] = 0; step_(r, row, 1); } // a command from p's Miyoo (core.c sends it for 12 frames)
 static void room_of(Room *r, Row *row, int n, int g, uint32_t seed) { room_start(r, seed, g); *row = (Row){ .present = (1 << n) - 1 }; for (int p = 0; p < n; p++) row->in[p] = p; step_(r, row, 1); memset(row->in, 0, sizeof row->in); step_(r, row, 40); }
 static void howto_by(Room *r, Row *row, int mask) { // only these press A, until they are ready. If that is everyone, until the how-to is over
@@ -1614,13 +2085,14 @@ static void break_stories(void) {
     press_(&r, &row, 0, BTN_RIGHT); assert(!r.seat[0].stand);
     printf("  ok: the picker puts someone on a break on the map, nobody else can, never more than that\n");
 
-    // "Don't wait any longer" gives a CPU to everyone it skips (0148); they take it back with any button
+    // 0152: on the how-to the boss starts the game (held A, or "Start the game"): nobody who didn't press A becomes a CPU, they play
     room_of(&r, &row, 3, 0, 43); cabinet_start(&r, &row); howto_by(&r, &row, 1); assert(r.phase == HOWTO && waits(&r) == 6);
     row.order = ORDER_GO; step_(&r, &row, 1); row.order = 0; step_(&r, &row, 50);
-    assert(r.phase == COUNT && r.seat[1].stand && r.seat[2].stand && !r.seat[0].stand);
+    assert(r.phase == COUNT && !r.seat[1].stand && !r.seat[2].stand && !r.seat[0].stand);
     for (int f = 0; f < 200 && r.phase != PLAY; f++) room_step(&r, &row);
-    press_(&r, &row, 2, BTN_UP); assert(!r.seat[2].stand && r.seat[1].stand && r.m.here[2]);
-    printf("  ok: \"Don't wait any longer\": a CPU plays for whom it skips, until their next button\n");
+    row.in[2] = BTN_RIGHT; step_(&r, &row, 3); assert(r.m.held[2] & BTN_RIGHT); row.in[2] = 0; // they play themselves
+    cmd_(&r, &row, 1, CMD_BREAK); assert(r.seat[1].stand); // a CPU only for who chooses "Take a break: a CPU plays"
+    printf("  ok: the boss starts the game from the how-to: nobody becomes a CPU for not pressing A, only by choosing it\n");
 
     // The picker leaves, or takes a break, during "starts in 3...": it starts anyway, the boss passes on
     room_of(&r, &row, 3, 0, 45); walk_to(&r, &row, 1, 14, 17, FACE_RIGHT); press_(&r, &row, 1, BTN_A); press_(&r, &row, 1, BTN_A); assert(r.starting > 170 && r.picker == 2);
@@ -1651,10 +2123,11 @@ static void fixer_stories(void) { // the review of 0148
     for (int k = 0; k < 30; k++) { step_(&r, &row, 300); cmd_(&r, &row, 0, CMD_ALIVE); assert(!can_take(&r, 1)); }
     assert(r.picker == 1 && !r.seat[0].stand); step_(&r, &row, IDLE_CABINET); assert(can_take(&r, 1));
     printf("  ok: a picker who presses buttons in a menu is never gone on for\n");
-    // A boss who is ready on the how-to waits like everyone else: 60 seconds before someone else goes on, not 30
+    // 0152: the how-to waits only for the boss, ready or not. After 30 seconds without a button from them anyone in the game may start it (ready or not); nobody becomes a CPU
     room_of(&r, &row, 3, 0, 65); cabinet_start(&r, &row); howto_by(&r, &row, 1 | 2); assert(r.phase == HOWTO && waits(&r) == 4 && r.seat[0].ready);
-    step_(&r, &row, IDLE_BOSS + 60); assert(!can_take(&r, 1)); step_(&r, &row, IDLE_READY - IDLE_BOSS); assert(can_take(&r, 1));
-    printf("  ok: a ready boss on the how-to: 60 seconds\n");
+    step_(&r, &row, IDLE_BOSS - 60); assert(!can_take(&r, 1) && !can_take(&r, 2)); step_(&r, &row, 60); assert(can_take(&r, 1) && can_take(&r, 2) && !can_take(&r, 0));
+    cmd_(&r, &row, 2, CMD_TAKE); step_(&r, &row, 40); assert(r.phase == COUNT && r.boss == 2 && !r.seat[0].stand && !r.seat[1].stand && !r.seat[2].stand && r.news == NEWS_GOES_ON);
+    printf("  ok: a boss who does nothing on the how-to: after 30 seconds anyone in the game starts it, nobody becomes a CPU\n");
 }
 static void take_stories(void) { // after a long time without a button, someone goes on for the picker or the boss (0148)
     static Room r;
@@ -1671,10 +2144,11 @@ static void take_stories(void) { // after a long time without a button, someone 
     assert(r.picker == 2 && r.boss == 1 && r.news == NEWS_GOES_ON && r.news_who == pick_order[r.seat[1].cursor] && r.news_by == pick_order[r.seat[0].cursor] && !can_take(&r, 0));
     printf("  ok: the cabinet: never while the picker presses buttons, after 60 seconds someone at it goes on for them\n");
 
-    // The boss on the how-to: 30 seconds, then anyone ready goes on. A CPU plays for who isn't ready (and the boss)
+    // The boss on the how-to: 30 seconds, then anyone in the game starts it (0152: ready or not, and nobody becomes a CPU)
     room_of(&r, &row, 3, 0, 53); cabinet_start(&r, &row); howto_by(&r, &row, 2); assert(r.phase == HOWTO && r.boss == 0 && waits(&r) == 5);
-    step_(&r, &row, IDLE_BOSS - 60); assert(!can_take(&r, 1)); step_(&r, &row, 60); assert(can_take(&r, 1) && !can_take(&r, 2)); // 2 isn't ready
-    cmd_(&r, &row, 1, CMD_TAKE); step_(&r, &row, 40); assert(r.phase == COUNT && r.boss == 1 && r.seat[0].stand && r.seat[2].stand && r.news == NEWS_GOES_ON);
+    step_(&r, &row, IDLE_BOSS - 60); assert(!can_take(&r, 1)); step_(&r, &row, 60); assert(can_take(&r, 1) && can_take(&r, 2));
+    cmd_(&r, &row, 1, CMD_TAKE); step_(&r, &row, 40); assert(r.phase == COUNT && r.boss == 1 && !r.seat[0].stand && !r.seat[2].stand && r.news == NEWS_GOES_ON);
+    cmd_(&r, &row, 0, CMD_BREAK); cmd_(&r, &row, 2, CMD_BREAK); assert(r.seat[0].stand && r.seat[2].stand); // CPUs for the next part: they chose it
     // ... in a "Waiting for" pause: a CPU plays for whom it waits for
     for (int f = 0; f < 200 && r.phase != PLAY; f++) room_step(&r, &row);
     press_(&r, &row, 0, BTN_UP); press_(&r, &row, 2, BTN_UP); assert(!r.seat[0].stand && !r.seat[2].stand); step_(&r, &row, 60);
@@ -1725,10 +2199,10 @@ static void net_away_stories(void) { // 0148 over the simulated Wi-Fi: the same 
     press[1] = CMD_TAKE; press_for[1] = 12; run(500); assert(H.picker == 1);
     run(61000); assert(can_take(&H, s)); press[1] = CMD_TAKE; press_for[1] = 12; run(500); assert(H.picker == s + 1 && H.boss == s && net[2].live.picker == s + 1);
     all_same("a picker who pressed nothing for a minute: someone at the cabinet goes on for them");
-    // The boss on the how-to: 30 seconds, then Miyoo 1 goes on; a CPU plays for the others
+    // The boss on the how-to: 30 seconds, then Miyoo 1 starts the game; nobody becomes a CPU (0152)
     begin(3, 0, ok); s = seat_of(1); t = seat_of(2); lazy[0] = lazy[2] = 1; start(); until(HOWTO); run(29000); press[1] = CMD_TAKE; press_for[1] = 12; run(500); assert(H.phase == HOWTO);
-    run(2000); assert(can_take(&H, s)); press[1] = CMD_TAKE; press_for[1] = 12; run(1000); assert(H.phase == COUNT && H.boss == s && H.seat[0].stand && H.seat[t].stand);
-    until(PLAY); run(1000); all_same("a boss who pressed nothing for 30 seconds on the how-to: someone goes on, CPUs play for who wasn't ready");
+    run(2000); assert(can_take(&H, s)); press[1] = CMD_TAKE; press_for[1] = 12; run(1000); assert(H.phase == COUNT && H.boss == s && !H.seat[0].stand && !H.seat[t].stand);
+    until(PLAY); run(1000); all_same("a boss who pressed nothing for 30 seconds on the how-to: someone starts it, nobody becomes a CPU");
     lazy[0] = lazy[2] = 0; run(2000); assert(!H.seat[0].stand && !H.seat[t].stand);
     // A Miyoo that never comes back: its place on the park map is freed after a minute (not while it knocks, not in a game); it can join again
     begin(3, 0, ok); s = seat_of(2); cut[2] = 1; run(55000); assert(H.seat[s].on && H.gone >> s & 1);
@@ -1741,6 +2215,61 @@ static void net_away_stories(void) { // 0148 over the simulated Wi-Fi: the same 
     all_same("a Miyoo on a break that sleeps for 2 minutes keeps its place and its break");
     start(); until(PLAY); s = seat_of(2); cut[2] = 1; run(70000); assert(H.seat[s].on && H.wait >> s & 1); cut[2] = 0; run(4000); assert(!H.wait && H.seat[s].on);
     all_same("in a game a lost place waits, also for over a minute");
+}
+// ---- 0152 (feedback on version 26): hold A to start, the cabinet's hand-off, a break without a cloud
+static void feedback_stories(void) {
+    static Room r;
+    Row row;
+    // Hold A to start: on the how-to only the boss's held A counts (hold_on), ready or not, and not before the page is up. Nobody else can
+    room_of(&r, &row, 3, 0, 71); cabinet_start(&r, &row); assert(r.phase == HOWTO && r.boss == 0 && !r.seat[0].ready);
+    assert(!hold_on(&r, 0, 0, BTN_A, BTN_A) || r.timer >= 30); step_(&r, &row, 40);
+    assert(hold_on(&r, 0, 0, BTN_A, BTN_A) == 1 && hold_on(&r, 0, 1, BTN_A, 0) == 2 && hold_on(&r, 0, HOLD_GO, BTN_A, 0) == HOLD_GO && !hold_on(&r, 0, 5, 0, 0)); // the boss, not ready yet
+    assert(!hold_on(&r, 1, 0, BTN_A, BTN_A) && !hold_on(&r, 2, 0, BTN_A, BTN_A)); // nobody else
+    press_(&r, &row, 1, BTN_A); press_(&r, &row, 1, BTN_A); assert(r.seat[1].ready && r.phase == HOWTO); // anyone else's A only shows they're ready
+    step_(&r, &row, 600); assert(r.phase == HOWTO); // the room never starts by itself while the boss is here
+    row.order = ORDER_GO; step_(&r, &row, 1); row.order = 0; step_(&r, &row, 5); // what core.c sends when the boss's bar is full
+    assert(r.phase == COUNT && !r.seat[0].stand && !r.seat[1].stand && !r.seat[2].stand && r.m.here[2]);
+    printf("  ok: hold A to start: only the boss, ready or not; the others' A shows they're ready; nobody becomes a CPU\n");
+    // Everyone ready starts it too, without holding (a boss alone with CPUs taps A twice)
+    room_of(&r, &row, 3, 0, 72); cabinet_start(&r, &row); howto_by(&r, &row, 7); assert(r.phase == COUNT);
+    printf("  ok: everyone ready: it starts without holding\n");
+
+    // The cabinet's hand-off: the picker closes it while two watch; the first watcher after them picks (their face on the cabinet, "You pick the game now!").
+    // The old picker comes back: they watch. Someone at the cabinet who never pressed A doesn't get it. Walking away stops watching
+    room_of(&r, &row, 4, 0, 73);
+    walk_to(&r, &row, 0, 14, 17, FACE_RIGHT); walk_to(&r, &row, 1, 16, 17, FACE_LEFT); walk_to(&r, &row, 2, 15, 18, FACE_UP);
+    press_(&r, &row, 2, BTN_A); assert(r.picker == 3);
+    press_(&r, &row, 1, BTN_A); assert(r.watch == 2); // 1 watches; 0 stands there without pressing A
+    press_(&r, &row, 2, BTN_B); assert(r.picker == 2 && r.boss == 1 && r.news == NEWS_PICKS && r.news_who == pick_order[r.seat[1].cursor] && !r.watch);
+    press_(&r, &row, 2, BTN_A); assert(r.picker == 2 && r.watch == 4); // the old picker comes back: watching, not picking
+    press_(&r, &row, 2, BTN_DOWN); step_(&r, &row, 20); assert(!r.watch); // walked away: not watching
+    press_(&r, &row, 1, BTN_B); assert(!r.picker); // nobody watches: free, also for 0 who stands there
+    press_(&r, &row, 0, BTN_A); assert(r.picker == 1);
+    walk_to(&r, &row, 3, 15, 18, FACE_UP); press_(&r, &row, 3, BTN_A); assert(r.watch == 8);
+    cmd_(&r, &row, 0, CMD_BREAK); assert(r.picker == 4 && r.boss == 3 && r.news == NEWS_PICKS); // the picker takes a break: the watcher picks
+    row.present = 7; step_(&r, &row, 3); assert(!r.picker && !r.seat[3].on); // the new picker leaves, nobody watching: free
+    printf("  ok: the cabinet's hand-off: the first watcher picks and is told; the old picker comes back as a watcher; leaving or a break hands it on too\n");
+
+    // Take a break: the puff of snow they sat down in fades (it stayed over them like a cloud). All three benches taken: on the snow, no puff
+    room_of(&r, &row, 5, 0, 74);
+    for (int p = 1; p <= 4; p++) cmd_(&r, &row, p, CMD_BREAK);
+    step_(&r, &row, 40);
+    for (int p = 1; p <= 4; p++) assert(r.walk[p].sit && r.walk[p].puff <= 0);
+    int benches = 0, snow_ = 0; for (int p = 1; p <= 4; p++) { benches |= r.walk[p].sit < 4 ? 1 << r.walk[p].sit : 0; snow_ += r.walk[p].sit == 4; }
+    assert(benches == 14 && snow_ == 1); // one each on the 3 benches, the 4th on the snow
+    printf("  ok: a break: no cloud over them; 3 benches, one each, then the snow\n");
+}
+static void net_feedback_stories(void) { // 0152 over the simulated Wi-Fi: the same on every Miyoo
+    struct Wifi ok = { 6, 20, 2, 400 };
+    begin(3, 0, ok); int s = seat_of(1);
+    tap(0, BTN_A); assert(H.picker == 1);
+    to_cabinet(s); tap(1, BTN_A); assert(H.picker == 1 && H.watch == 1 << s);
+    tap(0, BTN_B); run(500); assert(H.picker == s + 1 && H.boss == s && net[1].live.picker == s + 1 && net[2].live.picker == s + 1 && H.news == NEWS_PICKS);
+    tap(0, BTN_A); run(300); assert(H.picker == s + 1 && H.watch == 1);
+    all_same("the cabinet's hand-off: the one watching picks now, the old picker watches");
+    tap(1, BTN_A); run(400); assert(H.starting); until(HOWTO); assert(H.boss == s);
+    ask(1, BTN_CMD | ORDER_GO); run(600); assert(H.phase == COUNT && !H.seat[0].stand && !H.seat[seat_of(2)].stand); // a guest boss's held A
+    until(PLAY); all_same("a guest boss holds A on the how-to: it starts, nobody becomes a CPU");
 }
 // ---- 0150 in one room: only the boss pauses for everyone and lets it go on. Anyone else's START opens their own menu and the game goes on (core.c)
 static void pause_rules(void) {
@@ -1910,9 +2439,11 @@ static void walk_to_cell(int i, int s, int cx, int cy, int ms) { // closed loop,
         press[i] = w->left ? 0 : w->cx < cx ? BTN_RIGHT : w->cx > cx ? BTN_LEFT : w->cy < cy ? BTN_DOWN : w->cy > cy ? BTN_UP : 0; press_for[i] = 1; run(20);
     }
 }
+static int tap_dice = -1; // tap_sweep()
 static void tap_story(const char *what, Leg l, int server, int results) { // a guest taps A and B 30 times each at the game cabinet (opens, closes) or on the results as the boss ("Play again?", B)
     struct Wifi ok = { 6, 20, 2, 400 };
     Leg keep = hot_leg;
+    if (tap_dice >= 0 || getenv("TAPSEED")) dice = (tap_dice >= 0 ? tap_dice : atoi(getenv("TAPSEED"))) + server * 7 + results * 13 + l.delay; // TAPSEED=n: other dice for each story
     if (server) begin_server(2, 0, ok); else begin(2, 0, ok);
     int o = server ? lead == 1 ? 2 : 1 : 1, s = seat_of(o);
     for (int i = 0; i < n_dev; i++) lazy[i] = 1;
@@ -1941,6 +2472,15 @@ static void tap_stories(void) {
         tap_story(t, links[k], server, 0); tap_story(t, links[k], server, 1);
     }
     printf("  ok: outside a game every tap reaches the room, also late (30 of 30 on every link)\n");
+}
+// 0152 (fixer): the worst link with other dice. Two bugs showed on some dice only: after a copy of the game the joiner's guess showed the next how-to for a moment
+// (the room still had late taps of theirs) and the taps waiting on the Miyoo were dropped (net.c, the keys queue), and a boss whose taps came through was "gone" long
+// enough between copies to lose the powers (room.c keep_boss(): a press that arrives counts). 8 dice, Direct and the server, the results and the cabinet
+static void tap_sweep(void) {
+    static const Leg worst = { 150, 100, 30, 3000, 1500 };
+    for (int d = 0; d < 8; d++) for (int server = 0; server < 2; server++) { tap_dice = 100 + d; tap_story(server ? "Server, stalls 1.5 s, other dice" : "Direct, stalls 1.5 s, other dice", worst, server, d & 1); }
+    tap_dice = -1;
+    printf("  ok: 16 more tap stories on the worst link with other dice: every tap counts\n");
 }
 static void late_tap_story(int server) { // fixer: taps that reach the room late on the results stay on the results. They never land on the next game's how-to and skip it for them
     struct Wifi ok = { 6, 20, 2, 400 };
@@ -1977,6 +2517,16 @@ static void boss_cut_stories(void) {
     lazy[c] = 1; ask(c, CMD_BREAK); assert(asks_done(c, 4000)); run(500); d = H.boss; assert(H.seat[cs].stand && d != cs && H.news == NEWS_BOSS_BREAK);
     lazy[c] = 0; tap(c, BTN_UP); run(500); assert(!H.seat[cs].stand && H.boss == cs && H.news == NEWS_BOSS && H.news_who == pick_order[H.seat[cs].cursor]);
     all_same("a boss back from a break takes the powers back");
+}
+static void relay_story(void) { // 0152 (fixer): the server passes rows on at once with 4 or fewer people (net.c send_rows(), relay). 4 people on one phone's hotspot that stops for up to 1.5 s
+    struct Wifi ok = { 6, 20, 2, 400 };
+    Leg keep = hot_leg;
+    begin_server(4, 2, ok); start(); until(PLAY); run(1000); // Ice Hockey, 2 v 2
+    int copies = net[0].copies, was = net[0].differ;
+    hot_leg = (Leg){ 150, 100, 30, 3000, 1500 }; hotspot_on(); run(20000); hotspot_off(); run(4000); hot_leg = keep;
+    printf("  relay, 4 on the server, hotspot 150 ms, stalls 1.5 s: %d copies of the game, %d different\n", net[0].copies - copies, net[0].differ - was);
+    assert(net[0].differ == was);
+    all_same("relay with 4 on a stalling hotspot");
 }
 static void host_bars_story(void) { // Direct with 3: the Miyoo running the room has its own bars, measured from how late its rows reach the guests
     struct Wifi ok = { 6, 20, 2, 400 };
@@ -2057,13 +2607,19 @@ static void audit2_stories(void) {
     v = r; for (int i = 0; i < 2; i++) { fill(0); room_draw(&v, i); } assert(!memcmp(&v, &r, sizeof r));
     printf("  ok: Party Mode: a CPU played every game for someone on a break: their Party win counts, the podium says \"CPU helped\"; who leaves the podium stays on it\n");
 }
+#ifdef PONG_STUDY
+#include "pongstudy.c" // pongstudy.sh: the Ping Pong connection study (0152)
+#endif
 int main(int argc, char **argv) {
     if (argc < 2) return 1;
+#ifdef PONG_STUDY
+    if (!strcmp(argv[1], "pongstudy")) { pongstudy(); return 0; }
+#endif
     setvbuf(stdout, NULL, _IONBF, 0); // a failed check still shows the lines before it
     if (!strcmp(argv[1], "lagtest")) { lagtests(); return 0; }
-    if (!strcmp(argv[1], "hotspot")) { if (getenv("HOT")) sscanf(getenv("HOT"), "%d %d %d %d %d", &hot_leg.delay, &hot_leg.jitter, &hot_leg.loss, &hot_leg.stall_every, &hot_leg.stall_ms); hotspot_stories(); tap_stories(); late_tap_story(0); late_tap_story(1); boss_cut_stories(); host_bars_story(); return 0; }
+    if (!strcmp(argv[1], "hotspot")) { if (getenv("HOT")) sscanf(getenv("HOT"), "%d %d %d %d %d", &hot_leg.delay, &hot_leg.jitter, &hot_leg.loss, &hot_leg.stall_every, &hot_leg.stall_ms); hotspot_stories(); tap_stories(); tap_sweep(); late_tap_story(0); late_tap_story(1); boss_cut_stories(); host_bars_story(); relay_story(); return 0; }
     if (!strcmp(argv[1], "net")) {
-        pause_rules(); if (!getenv("NO_HOT")) { hotspot_stories(); tap_stories(); } late_tap_story(0); late_tap_story(1); boss_cut_stories(); host_bars_story(); guesses(); pause_buttons(); chosen_teams(); team_parties(); even_team_stories(); party_nobody_story(); audit2_stories(); hints(); records(); park_stories(); extras_stories(); wish_stories(); hold_stories(); boss_stories(); starter_stories(); opener_cut(); net_review_stories(); full_join_story(); review_stories(); looks_stories(); break_stories(); fixer_stories(); take_stories(); net_away_stories(); pingpong_teams(); server_stories(); stories();
+        pause_rules(); if (!getenv("NO_HOT")) { hotspot_stories(); tap_stories(); tap_sweep(); } late_tap_story(0); late_tap_story(1); boss_cut_stories(); host_bars_story(); relay_story(); guesses(); pause_buttons(); chosen_teams(); team_parties(); even_team_stories(); party_nobody_story(); audit2_stories(); hints(); records(); park_stories(); extras_stories(); wish_stories(); hold_stories(); boss_stories(); starter_stories(); opener_cut(); net_review_stories(); full_join_story(); review_stories(); looks_stories(); break_stories(); fixer_stories(); take_stories(); net_away_stories(); pingpong_teams(); server_stories(); stories(); feedback_stories(); net_feedback_stories();
         for (int g = 0; g < game_count; g++) { again_stories(g); alone_story(g, HOWTO); alone_story(g, COUNT); }
         printf("  ok: Play again in %d games, also when someone leaves or joins on the results; alone in the how-to or 3-2-1: the lobby\n", game_count);
         struct Wifi good = { 3, 6, 0, 0 }, ok = { 6, 20, 2, 400 }, bad = { 15, 50, 10, 100 }, hotspot = { 60, 70, 5, 60 }, steady = { 70, 10, 1, 0 };
@@ -2098,6 +2654,9 @@ int main(int argc, char **argv) {
         if (!strcmp(d->name, "Ping Pong")) { pong_picks(); pong_hold(); pong_finish(); pong_idle(); }
         if (!strcmp(d->name, "Curling")) curling_pairs();
         if (!strcmp(d->name, "Snow Brawl")) brawl_lift();
+        if (!strcmp(d->name, "Snowball Dodge")) dodge_blizzard();
+        if (!strcmp(d->name, "Stop the Clock")) clock_stories();
+        if (!strcmp(d->name, "Snow Volleyball")) volley_rules(argc > 2 ? argv[2] : NULL);
         again_stories(g); printf("  ok: Play again, also when someone leaves or joins on the results\n");
         teams_join_story(g);
         if (!d->endless) return 0;

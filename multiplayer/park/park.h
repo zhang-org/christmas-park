@@ -53,6 +53,9 @@ typedef struct {
                             // It may not be in the game (m->here[boss] 0): then nobody has that power. 0 in the how-to's demo
     int32_t menus;          // 0150: whose START menu is open now (bits by seat). Their buttons are 0 while it is. Only for words ("Charly has the menu open"),
                             // set by the room before every step, the same on every Miyoo. 0 in the how-to's demo
+    int32_t cpus, cpus_spare; // 0152: who a CPU plays for now (bits by seat): a CPU, or someone on a break. Set by the room before every step. Only for a CPU of the game
+                            // that plays against another CPU (Ping Pong: it tires in a long rally only then, so against a person it plays exactly its level). 0 in the how-to's demo.
+                            // spare: 0, keeps the size a multiple of 8 (no padding in the Room)
     // the game writes these
     int32_t score[MAXP];    // versus: higher is better, equal is a shared place. Keep it right at all times: if people leave, it counts (0150: they stay on the
                             // results with it and count for the places, so count a leaver fairly, never better than someone still playing who did the same)
@@ -119,6 +122,9 @@ typedef struct {
     int (*team_result)(const void *state, const Match *m, int team, char *t, int size, int brief); // the number at the top of a team's column on the results page, instead of
                             // .shows/.result/.own (Ping Pong: "3 wins", 0146). brief: without the unit, it's tight. 0: nothing. Only reads, like draw()
     int cut_names;          // 1: the team results page never drops the words of a person's number (brief): a name too long for the column is cut instead, "Cher." (Ping Pong's "lost 2-5", 0146)
+    int (*runs)(const void *state, const Match *m, int team, int *seat, int *value, int max); // 0152: a team's rows on the results page in this order, instead of one row per
+                            // person best first: up to max rows of a seat and its number (like m->own, OWN_NONE: "-"); returns how many. A person may have several rows
+                            // (Reindeer Relay: every leg as it was run, so a lone runner's legs aren't added up). Only reads, like draw(). NULL: one row per person
 } GameDef;
 enum { TEAMS_NO, TEAMS_CAN, TEAMS_ALWAYS };
 enum { BEST_NONE, BEST_SCORE, BEST_SHOWN, BEST_OWN }; // GameDef.best: m->score[p], m->shown[p] or m->own[p]
