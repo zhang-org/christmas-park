@@ -1289,7 +1289,7 @@ static int team_result(const void *state, const Match *m, int team, char *t, int
 
 const GameDef game_pingpong = { "Ping Pong", "First to 5 points, 2 ahead", { "+: Move. You hit by yourself", "A: Hold, let go to serve, smash", "B: The same with your backhand" },
                                 10, 0, SONG_PINGPONG, GAME(Pong), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "points", .result = result, .fun = fun,
-                                .balance = 1, .add_up = 1, .duel = 1, .team_result = team_result, .cut_names = 1, // 0146: 2 people 1 v 1, 3 to 10 in even teams of 1 v 1 matches
+                                .balance = 1, .add_up = 1, .duel = 1, .team_result = team_result, .cut_names = 1, .smooth = 1, // 0146: 2 people 1 v 1, 3 to 10 in even teams of 1 v 1 matches. 0152: shown()
                                 .team_goal = "Win more matches than them", .team_how = { "+: Pick who you play, then move", "A: Hold, let go to serve, smash", "B: The same with your backhand" } };
 
 #ifdef PONG_STUDY // pongstudy.sh (0152): what the game and the screen show of table 0. me: who draws it (-2: nobody, the drawing's memory isn't touched)

@@ -125,6 +125,9 @@ typedef struct {
     int (*runs)(const void *state, const Match *m, int team, int *seat, int *value, int max); // 0152: a team's rows on the results page in this order, instead of one row per
                             // person best first: up to max rows of a seat and its number (like m->own, OWN_NONE: "-"); returns how many. A person may have several rows
                             // (Reindeer Relay: every leg as it was run, so a lone runner's legs aren't added up). Only reads, like draw(). NULL: one row per person
+    int smooth;             // 1 (0152): the drawing hides a late button by itself (Ping Pong's shown(): the ball and the other player slide to where they really are).
+                            // In this game the room keeps the button delay a frame under the whole trip, as before 0152's connection step: the frame more
+                            // other games got would only make your own buttons later here (decision 0152, "Connection"). 0: the delay covers the whole trip
 } GameDef;
 enum { TEAMS_NO, TEAMS_CAN, TEAMS_ALWAYS };
 enum { BEST_NONE, BEST_SCORE, BEST_SHOWN, BEST_OWN }; // GameDef.best: m->score[p], m->shown[p] or m->own[p]

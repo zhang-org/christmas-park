@@ -2518,15 +2518,15 @@ static void boss_cut_stories(void) {
     lazy[c] = 0; tap(c, BTN_UP); run(500); assert(!H.seat[cs].stand && H.boss == cs && H.news == NEWS_BOSS && H.news_who == pick_order[H.seat[cs].cursor]);
     all_same("a boss back from a break takes the powers back");
 }
-static void relay_story(void) { // 0152 (fixer): the server passes rows on at once with 4 or fewer people (net.c send_rows(), relay). 4 people on one phone's hotspot that stops for up to 1.5 s
-    struct Wifi ok = { 6, 20, 2, 400 };
+static void relay_story(int people) { // 0152 (fixer): the server passes rows on at once (net.c send_rows(), relay). People on one phone's hotspot that stops for up to 1.5 s.
+    struct Wifi ok = { 6, 20, 2, 400 };          // 0152 (the connection for every game): with any number of people, so also 8 (the relay was only 4 or fewer before)
     Leg keep = hot_leg;
-    begin_server(4, 2, ok); start(); until(PLAY); run(1000); // Ice Hockey, 2 v 2
+    begin_server(people, 2, ok); start(); until(PLAY); run(1000); // Ice Hockey, in teams
     int copies = net[0].copies, was = net[0].differ;
     hot_leg = (Leg){ 150, 100, 30, 3000, 1500 }; hotspot_on(); run(20000); hotspot_off(); run(4000); hot_leg = keep;
-    printf("  relay, 4 on the server, hotspot 150 ms, stalls 1.5 s: %d copies of the game, %d different\n", net[0].copies - copies, net[0].differ - was);
-    assert(net[0].differ == was);
-    all_same("relay with 4 on a stalling hotspot");
+    printf("  relay, %d on the server, hotspot 150 ms, stalls 1.5 s: %d copies of the game, %d different\n", people, net[0].copies - copies, net[0].differ - was);
+    assert(net[0].differ == was && humans(&H) == people);
+    all_same(people > 4 ? "relay with 8 on a stalling hotspot" : "relay with 4 on a stalling hotspot");
 }
 static void host_bars_story(void) { // Direct with 3: the Miyoo running the room has its own bars, measured from how late its rows reach the guests
     struct Wifi ok = { 6, 20, 2, 400 };
@@ -2610,16 +2610,22 @@ static void audit2_stories(void) {
 #ifdef PONG_STUDY
 #include "pongstudy.c" // pongstudy.sh: the Ping Pong connection study (0152)
 #endif
+#ifdef LAG_STUDY
+#include "lagstudy.c" // lagstudy.sh: the connection study for every game (0152)
+#endif
 int main(int argc, char **argv) {
     if (argc < 2) return 1;
 #ifdef PONG_STUDY
     if (!strcmp(argv[1], "pongstudy")) { pongstudy(); return 0; }
 #endif
+#ifdef LAG_STUDY
+    if (!strcmp(argv[1], "lagstudy")) { setvbuf(stdout, NULL, _IONBF, 0); lagstudy(); return 0; }
+#endif
     setvbuf(stdout, NULL, _IONBF, 0); // a failed check still shows the lines before it
     if (!strcmp(argv[1], "lagtest")) { lagtests(); return 0; }
-    if (!strcmp(argv[1], "hotspot")) { if (getenv("HOT")) sscanf(getenv("HOT"), "%d %d %d %d %d", &hot_leg.delay, &hot_leg.jitter, &hot_leg.loss, &hot_leg.stall_every, &hot_leg.stall_ms); hotspot_stories(); tap_stories(); tap_sweep(); late_tap_story(0); late_tap_story(1); boss_cut_stories(); host_bars_story(); relay_story(); return 0; }
+    if (!strcmp(argv[1], "hotspot")) { if (getenv("HOT")) sscanf(getenv("HOT"), "%d %d %d %d %d", &hot_leg.delay, &hot_leg.jitter, &hot_leg.loss, &hot_leg.stall_every, &hot_leg.stall_ms); hotspot_stories(); tap_stories(); tap_sweep(); late_tap_story(0); late_tap_story(1); boss_cut_stories(); host_bars_story(); relay_story(4); relay_story(8); return 0; }
     if (!strcmp(argv[1], "net")) {
-        pause_rules(); if (!getenv("NO_HOT")) { hotspot_stories(); tap_stories(); tap_sweep(); } late_tap_story(0); late_tap_story(1); boss_cut_stories(); host_bars_story(); relay_story(); guesses(); pause_buttons(); chosen_teams(); team_parties(); even_team_stories(); party_nobody_story(); audit2_stories(); hints(); records(); park_stories(); extras_stories(); wish_stories(); hold_stories(); boss_stories(); starter_stories(); opener_cut(); net_review_stories(); full_join_story(); review_stories(); looks_stories(); break_stories(); fixer_stories(); take_stories(); net_away_stories(); pingpong_teams(); server_stories(); stories(); feedback_stories(); net_feedback_stories();
+        pause_rules(); if (!getenv("NO_HOT")) { hotspot_stories(); tap_stories(); tap_sweep(); } late_tap_story(0); late_tap_story(1); boss_cut_stories(); host_bars_story(); relay_story(4); relay_story(8); guesses(); pause_buttons(); chosen_teams(); team_parties(); even_team_stories(); party_nobody_story(); audit2_stories(); hints(); records(); park_stories(); extras_stories(); wish_stories(); hold_stories(); boss_stories(); starter_stories(); opener_cut(); net_review_stories(); full_join_story(); review_stories(); looks_stories(); break_stories(); fixer_stories(); take_stories(); net_away_stories(); pingpong_teams(); server_stories(); stories(); feedback_stories(); net_feedback_stories();
         for (int g = 0; g < game_count; g++) { again_stories(g); alone_story(g, HOWTO); alone_story(g, COUNT); }
         printf("  ok: Play again in %d games, also when someone leaves or joins on the results; alone in the how-to or 3-2-1: the lobby\n", game_count);
         struct Wifi good = { 3, 6, 0, 0 }, ok = { 6, 20, 2, 400 }, bad = { 15, 50, 10, 100 }, hotspot = { 60, 70, 5, 60 }, steady = { 70, 10, 1, 0 };
