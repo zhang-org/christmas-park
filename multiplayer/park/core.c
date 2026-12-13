@@ -2,6 +2,7 @@
 // On a Miyoo, PARK_WIFI names wifi.sh, which does the Wi-Fi in the background and reports in /tmp/park. Without it (Mac), everyone
 // joins PARK_HOST, normally this computer.
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -14,7 +15,7 @@
 
 #define RATE 48000
 #define PER_FRAME (RATE / 60)
-enum { TITLE, WHO, MENU, HOW, ROOMS, CODE, LINKING, ROOM, MESSAGE, SCORES, SETTINGS };
+enum { TITLE, WHO, MENU, HOW, ROOMS, CODE, LINKING, ROOM, MESSAGE, SCORES, SETTINGS, WIFI }; // WIFI: Settings > Wi-Fi (0151)
 enum { NEAR, LAN, FAR, SRV, WAYS }; // the Miyoos' own Wi-Fi, the same home Wi-Fi, over the internet straight to the Miyoo that opened the room ("Direct" on screen, 0147), or through the Park server (0147)
 
 static retro_environment_t env;
@@ -81,9 +82,20 @@ static int wifi_status(void) { // the name is read as soon as it is on the Wi-Fi
     if (now == 1 && last != 1) read_ssid();
     return last = now;
 }
-// wifi.sh writes the Wi-Fi's name as iw shows it: other bytes as \xNN. The font has plain letters only: a curly quote becomes ', anything else ?
+// A Wi-Fi name (up to 32 bytes) ready to draw: the font has plain letters only, so a curly quote becomes ', anything else ?
+static void printable(const unsigned char *b, int n, char out[33]) {
+    int k = 0;
+    for (int i = 0; i < n && k < 32; i++) {
+        if (b[i] < 0x80) { out[k++] = b[i] >= ' ' && b[i] < 127 ? b[i] : '?'; continue; }
+        int len = b[i] >= 0xF0 ? 4 : b[i] >= 0xE0 ? 3 : 2;
+        out[k++] = len == 3 && i + 2 < n && b[i] == 0xE2 && b[i + 1] == 0x80 && (b[i + 2] == 0x98 || b[i + 2] == 0x99) ? '\'' : '?';
+        i += len - 1;
+    }
+    out[k] = 0;
+}
+// wifi.sh writes the Wi-Fi's name as iw shows it: other bytes as \xNN
 static void read_ssid(void) {
-    char raw[200] = "", t[40];
+    char raw[200] = "", t[33];
     FILE *f = fopen(run_file("ssid"), "r");
     if (!f) return;
     if (!fgets(raw, sizeof raw, f)) raw[0] = 0;
@@ -94,14 +106,7 @@ static void read_ssid(void) {
         unsigned v;
         if (s[0] == '\\' && s[1] == 'x' && sscanf(s + 2, "%2x", &v) == 1) { b[n++] = v; s += 3; } else b[n++] = (unsigned char)*s;
     }
-    int k = 0;
-    for (int i = 0; i < n && k < 32; i++) {
-        if (b[i] < 0x80) { t[k++] = b[i] >= ' ' && b[i] < 127 ? b[i] : '?'; continue; }
-        int len = b[i] >= 0xF0 ? 4 : b[i] >= 0xE0 ? 3 : 2;
-        t[k++] = len == 3 && i + 2 < n && b[i] == 0xE2 && b[i + 1] == 0x80 && (b[i + 2] == 0x98 || b[i + 2] == 0x99) ? '\'' : '?';
-        i += len - 1;
-    }
-    t[k] = 0;
+    printable(b, n, t);
     snprintf(wifi_name, sizeof wifi_name, "%s", t);
 }
 // t shortened with "..." until it is at most w pixels wide (long Wi-Fi names)
@@ -167,7 +172,7 @@ static const char *save_path(void) { const char *p = getenv("PARK_SAVE"); return
 static void save_who(void) { FILE *f = fopen(save_path(), "w"); if (f) { fprintf(f, "%d\n%u\n", me_chr, (unsigned)my_id); fclose(f); } }
 
 // ---- Settings: only this Miyoo's sound, saved next to who.txt. Never part of the room, so every Miyoo still plays the same game
-enum { SET_MUSIC, SET_SOUND, SET_MUSIC_VOLUME, SET_SOUND_VOLUME, SET_WHO, SETTING_ROWS };
+enum { SET_MUSIC, SET_SOUND, SET_MUSIC_VOLUME, SET_SOUND_VOLUME, SET_WIFI, SET_WHO, SETTING_ROWS }; // SET_WIFI: the Wi-Fi screen (0151), not in a room
 #define LOUDEST 5 // volume steps 1 to 5. 5 is as loud as before there were settings
 static struct { int music, sound, music_volume, sound_volume; } set = { 1, 1, LOUDEST, LOUDEST };
 static int set_at, toast; // the Settings screen's cursor; toast: until when the "Music On/Off" note shows (ticks)
@@ -329,7 +334,7 @@ static void linking(void) { // runs until we are in the room
     if (since > 60 * 60) { fail(hosting ? "The room couldn't be opened.\nTry again." : "Couldn't join that room.\nTry again."); return; }
     if (stage == 0 && since % 10 == 5) { // the Wi-Fi first
         int s = wifi_status();
-        if (s < 0) fail(mode != NEAR ? "This Miyoo isn't on Wi-Fi.\nConnect it in Onion's Settings." : hosting ? "The room couldn't be opened.\nTry again." : "Couldn't join that room. It may\nbe closed, or stand closer.");
+        if (s < 0) fail(mode != NEAR ? "This Miyoo isn't on Wi-Fi.\nPick one in Settings: Wi-Fi." : hosting ? "The room couldn't be opened.\nTry again." : "Couldn't join that room. It may\nbe closed, or stand closer.");
         if (s <= 0) return;
         if (!link_open(hosting ? PORT : 0)) { fail("The room couldn't be opened.\nTry again."); return; }
         if (mode == NEAR && !hosting) { const char *h = getenv("PARK_HOST"); link_host_is(inet_addr(h ? h : "10.76.0.1"), PORT); }
@@ -439,13 +444,17 @@ static void cancel(void) { // to where they came from
 // One button scheme on every screen (decision 0129): A OK, B back, START the menu, SELECT music, L/R tabs, Y records or top 5, X filter, d-pad move.
 // Only A, B and the d-pad (63) ever reach the room; in a game L, R, X and Y too (GAME_KEYS, version 14). In menus L and R switch tabs, Y and X keep their own meanings
 enum { KEY_L = BTN_L, KEY_R = BTN_R, KEY_X = BTN_X, KEY_Y = BTN_Y, KEY_START = 1024, KEY_SELECT = 2048, ALL_KEYS = 4095 };
-static int settings_keys(int press, int who_ok) { // the Settings screen, in a room or not. 1: change who you are, -1: back
+static int setting_ok(int row, int who_ok, int wifi_ok) { return row == SET_WHO ? who_ok : row == SET_WIFI ? wifi_ok : 1; } // the grey ones are skipped
+static int settings_keys(int press, int who_ok, int wifi_ok) { // the Settings screen, in a room or not. 1: change who you are, 2: the Wi-Fi screen, -1: back
     int a = press & BTN_A, step = press & BTN_RIGHT ? 1 : press & BTN_LEFT ? -1 : 0, *v = NULL;
     if (press & BTN_B) { beep = SFX_BACK; return -1; }
-    int rows = who_ok ? SETTING_ROWS : SET_WHO; // the grey "Change who you are" (only in the lobby) is skipped
-    if (set_at >= rows) set_at = rows - 1;
-    if (press & (BTN_UP | BTN_DOWN)) { set_at = (set_at + (press & BTN_UP ? rows - 1 : 1)) % rows; beep = SFX_SELECT; return 0; }
-    if (set_at == SET_WHO) { if (a) beep = who_ok ? SFX_CONFIRM : SFX_MISS; return a && who_ok; }
+    while (set_at > 0 && !setting_ok(set_at, who_ok, wifi_ok)) set_at--;
+    if (press & (BTN_UP | BTN_DOWN)) {
+        do set_at = (set_at + (press & BTN_UP ? SETTING_ROWS - 1 : 1)) % SETTING_ROWS; while (!setting_ok(set_at, who_ok, wifi_ok));
+        beep = SFX_SELECT; return 0;
+    }
+    if (set_at == SET_WHO) { if (a) beep = SFX_CONFIRM; return a ? 1 : 0; }
+    if (set_at == SET_WIFI) { if (a) beep = SFX_CONFIRM; return a ? 2 : 0; }
     if (!a && !step) return 0;
     if (set_at == SET_MUSIC) set.music ^= 1;
     else if (set_at == SET_SOUND) set.sound ^= 1;
@@ -458,6 +467,186 @@ static int settings_keys(int press, int who_ok) { // the Settings screen, in a r
     settings_save();
     beep = SFX_SELECT; // with the new sound volume
     return 0;
+}
+// ---- Settings > Wi-Fi (decision 0151): like a phone. "My networks" (remembered, the one it is on first) above "Other networks".
+// wifi.sh nets keeps /tmp/park/nets up to date ("signal kind flags name", see nets_scan in nets.sh), wifi.sh connect joins one,
+// wifi.sh forget forgets one. The password goes to wifi.sh in a file only root on this Miyoo reads (wifi.want), not as an argument
+// (wifi.sh then hands it to wpa_cli as one for a moment: the only way wpa_cli takes it). It stays in wf_pass until the join worked
+// or B leaves, so a wrong one can be fixed instead of typed again.
+// "Other..." (Adam, 0151), the last line: a hidden network. The keyboard takes its name (1-32 letters), then its password (none:
+// an open one), and it joins like any other, with "h" in wifi.want so it is remembered as hidden (scan_ssid=1). The cursor is on it
+// when wf_at == net_count. A join that worked also turns Onion's own Wi-Fi setting on for good (wifi.sh onion_on).
+enum { WF_LIST, WF_KEYS, WF_JOINING, WF_FAILED, WF_FORGET, WF_NOTE };
+static struct Wnet { char hex[65], name[33]; int signal, kind, known, here, keep, hidden; } nets[32]; // keep: in use, can't be forgotten (nets_scan's c and u); hidden: typed in with "Other..."
+static char wf_here[33]; // the Wi-Fi it is on, from the last scan, for the Settings screen
+static int net_count, nets_read, wf_mode, wf_at, wf_top, wf_yes, wf_flash; // wf_at: the cursor in nets[]; wf_flash: until when the hint says something
+static struct Wnet wf_to; // the one we join or forget
+static char wf_prev[33], wf_pass[64], wf_why[16], wf_name[33]; // wf_prev: the Wi-Fi it was on when the join started; wf_pass: the password the keyboard has; wf_name: "Other..."'s name
+static const char *wf_note = "";
+static int kb_page, kb_caps, kb_row, kb_col, kb_hide, kb_held_b, kb_for; // kb_for: 0 a password, 1 a hidden network's name. The keyboard: page 0 small letters, 1 capitals, 2 symbols; row 4 is Shift, #+=, Space, Del, Show, OK.
+// Shift like a phone: capitals for the next letter only, pressed again they stay (kb_caps), a third time back to small. kb_held_b: frames B has been held
+enum { KEY_REPEAT_B = 4096 }; // B held on the keyboard: it keeps deleting, and never leaves
+#define KB_COLS 11
+static const char *const kb_keys[3][4] = { { "1234567890-", "qwertyuiop_", "asdfghjkl.@", "zxcvbnm,!?'" },
+                                           { "1234567890-", "QWERTYUIOP_", "ASDFGHJKL.@", "ZXCVBNM,!?'" },
+                                           { "1234567890!", "\"#$%&'()*+,", "-./:;<=>?@[", "\\]^_`{|}~  " } }; // every key on a US keyboard
+enum { KB_SHIFT, KB_SYMBOLS, KB_SPACE, KB_DEL, KB_SHOW, KB_OK, KB_WIDE };
+static const int kb_wide_x[KB_WIDE + 1] = { 10, 47, 82, 135, 166, 201, 231 }; // the bottom row's keys: left edges, 1 pixel apart
+static int hexval(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
+static void to_hex(const char *t, char *out) { for (; *t; t++) out += sprintf(out, "%02x", (unsigned char)*t); *out = 0; }
+static int wf_group(const struct Wnet *n) { return n->here ? 0 : n->known && n->signal > -999 ? 1 : n->known ? 2 : 3; } // the one it is on, remembered nearby, remembered far, others
+static int wf_order(const void *a, const void *b) {
+    const struct Wnet *x = a, *y = b;
+    int g = wf_group(x) - wf_group(y);
+    return g ? g : x->signal != y->signal ? y->signal - x->signal : strcmp(x->name, y->name);
+}
+static int bars_of(int dbm) { return dbm > -60 ? 3 : dbm > -72 ? 2 : 1; }
+static void read_nets(void) { // the cursor stays on the same network
+    char line[200], keep[65] = "";
+    FILE *f = fopen(run_file("nets"), "r");
+    if (!f) return;
+    int other = net_count && wf_at >= net_count; // moved down to "Other...": it stays there (with no networks yet it is the only line, not a choice)
+    if (wf_at < net_count) strcpy(keep, nets[wf_at].hex);
+    net_count = 0;
+    while (net_count < 32 && fgets(line, sizeof line, f)) {
+        struct Wnet n = { 0 };
+        char kind, flags, hex[80];
+        if (sscanf(line, "%d %c %c %79s", &n.signal, &kind, &flags, hex) != 4 || strlen(hex) > 64 || strlen(hex) % 2) continue;
+        unsigned char b[32]; int k = 0, bad = 0;
+        for (int i = 0; hex[i]; i += 2) { int h = hexval(hex[i]), l = hexval(hex[i + 1]); if (h < 0 || l < 0) bad = 1; else b[k++] = h * 16 + l; }
+        if (bad || !k) continue;
+        strcpy(n.hex, hex); printable(b, k, n.name);
+        n.kind = kind; n.known = flags == 'k' || flags == 'c' || flags == 'u'; n.here = flags == 'c'; n.keep = flags == 'c' || flags == 'u';
+        nets[net_count++] = n;
+    }
+    fclose(f);
+    nets_read = 1;
+    qsort(nets, net_count, sizeof *nets, wf_order);
+    wf_at = 0; wf_here[0] = 0;
+    for (int i = 0; i < net_count; i++) { if (!strcmp(nets[i].hex, keep)) wf_at = i; if (nets[i].here) strcpy(wf_here, nets[i].name); }
+    if (other) wf_at = net_count;
+}
+static void wifi_open(void) { go(WIFI); wf_mode = WF_LIST; wf_at = wf_top = 0; nets_read = 0; net_count = 0; unlink(run_file("nets")); wifi("nets", ""); }
+static void wf_list(void) { wf_mode = WF_LIST; wifi("nets", ""); } // the scan starts again: connect and forget stopped it
+static void wf_join(const struct Wnet *n, const char *secret) { // secret: "-" open, "=" the remembered one, or the password
+    char path[300], hex[130];
+    wf_to = *n; wf_prev[0] = 0; wf_why[0] = 0;
+    for (int i = 0; i < net_count; i++) if (nets[i].here) strcpy(wf_prev, nets[i].name);
+    snprintf(path, sizeof path, "%s", run_file("wifi.want"));
+    int fd = getenv("PARK_WIFI") ? open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600) : -1; // only root reads it; wifi.sh takes it at once. Not on the Mac: nobody would take it
+    FILE *f = fd >= 0 ? fdopen(fd, "w") : NULL;
+    if (!strcmp(secret, "-") || !strcmp(secret, "=")) snprintf(hex, sizeof hex, "%s", secret); else { hex[0] = 'p'; to_hex(secret, hex + 1); }
+    if (f) { fprintf(f, "%s\n%s\n%s\n", n->hex, hex, n->hidden ? "h" : ""); fclose(f); } // h: a hidden network, typed in with "Other..."
+    memset(hex, 0, sizeof hex);
+    wifi("connect", "");
+    wf_mode = WF_JOINING; since = 0;
+}
+static void kb_open(const struct Wnet *n, int keep) { // keep: what was typed stays (after "The password didn't work")
+    wf_to = *n; wf_mode = WF_KEYS; kb_for = 0; if (!keep) memset(wf_pass, 0, sizeof wf_pass);
+    kb_page = kb_caps = kb_col = kb_hide = 0; kb_row = 1;
+}
+static void kb_open_name(int keep) { // "Other...": first the name. keep: the name and password typed before stay (after a join that failed)
+    wf_mode = WF_KEYS; kb_for = 1; if (!keep) { memset(wf_name, 0, sizeof wf_name); memset(wf_pass, 0, sizeof wf_pass); }
+    kb_page = kb_caps = kb_col = kb_hide = 0; kb_row = 1;
+}
+static struct Wnet wf_hidden(void) { // the network "Other..." joins: the name as typed
+    struct Wnet n = { 0 };
+    to_hex(wf_name, n.hex); printable((const unsigned char *)wf_name, strlen(wf_name), n.name);
+    n.kind = wf_pass[0] ? 's' : 'o'; n.signal = -50; n.hidden = 1;
+    return n;
+}
+static void kb_forget(void) { memset(wf_pass, 0, sizeof wf_pass); memset(wf_name, 0, sizeof wf_name); }
+static char *kb_buf(void) { return kb_for ? wf_name : wf_pass; } // what the keyboard types into
+static int kb_max(void) { return kb_for ? 32 : 63; } // a Wi-Fi name has 1 to 32 letters, a password 8 to 63
+static int kb_key_at(int col) { int x = 10 + col * 20 + 9, k = 0; while (k < KB_WIDE - 1 && x >= kb_wide_x[k + 1]) k++; return k; } // the wide key under a column
+static int kb_col_of(int k) { return clampi((kb_wide_x[k] + kb_wide_x[k + 1]) / 2 - 10, 0, 219) / 20; }
+static void kb_type(int c) { char *t = kb_buf(); int n = strlen(t); if (n < kb_max()) { t[n] = c; t[n + 1] = 0; beep = SFX_SELECT; } else beep = SFX_MISS; }
+static void kb_shift(void) { if (kb_page != 1) kb_page = 1, kb_caps = 0; else if (!kb_caps) kb_caps = 1; else kb_page = kb_caps = 0; beep = SFX_SELECT; }
+static void kb_press(int press) {
+    char *buf = kb_buf();
+    int n = strlen(buf), was_row = kb_row;
+    if (press & (BTN_UP | BTN_DOWN)) {
+        kb_row = (kb_row + (press & BTN_UP ? 4 : 1)) % 5;
+        if (was_row == 4) kb_col = kb_col_of(kb_col); else if (kb_row == 4) kb_col = kb_key_at(kb_col);
+        beep = SFX_SELECT;
+    }
+    if (press & (BTN_LEFT | BTN_RIGHT)) { int w = kb_row == 4 ? KB_WIDE : KB_COLS; kb_col = (kb_col + (press & BTN_LEFT ? w - 1 : 1)) % w; beep = SFX_SELECT; }
+    if (kb_row < 4 && kb_keys[kb_page][kb_row][kb_col] == ' ' && press & (BTN_LEFT | BTN_RIGHT | BTN_UP | BTN_DOWN)) { // the empty keys at the end of the symbols
+        while (kb_keys[kb_page][kb_row][kb_col] == ' ') kb_col = press & BTN_RIGHT ? 0 : kb_col - 1;
+    }
+    int ok = press & KEY_START || (press & BTN_A && kb_row == 4 && kb_col == KB_OK);
+    if (ok) {
+        if (kb_for) { // "Other...": the name, then its password
+            if (!n) { beep = SFX_MISS; wf_flash = ticks + 150; return; }
+            beep = SFX_CONFIRM; struct Wnet h = wf_hidden(); kb_open(&h, 1); return;
+        }
+        if (wf_to.hidden && !n) { beep = SFX_CONFIRM; wf_to = wf_hidden(); wf_join(&wf_to, "-"); return; } // no password: an open one
+        if (n < 8) { beep = SFX_MISS; wf_flash = ticks + 150; return; } // a Wi-Fi password has 8 to 63 letters
+        beep = SFX_CONFIRM; if (wf_to.hidden) wf_to = wf_hidden(); wf_join(&wf_to, wf_pass); return; // wf_pass stays until it worked: a wrong one comes back to fix
+    }
+    if (press & BTN_B) { // B deletes; with nothing left, back (a hidden network's password: back to its name)
+        if (n) { buf[n - 1] = 0; beep = SFX_BACK; }
+        else if (!kb_for && wf_to.hidden) { beep = SFX_BACK; kb_open_name(1); }
+        else { beep = SFX_BACK; kb_forget(); wf_list(); }
+        return;
+    }
+    if (press & KEY_REPEAT_B) { if (n) { buf[n - 1] = 0; beep = SFX_BACK; } return; } // held: deletes on, but never leaves
+    if (press & KEY_Y) { kb_type(' '); return; } // shortcuts: Y Space, L or R Shift
+    if (press & (KEY_L | KEY_R)) { kb_shift(); return; }
+    if (!(press & BTN_A)) return;
+    if (kb_row < 4) { int c = kb_keys[kb_page][kb_row][kb_col]; if (c != ' ' || kb_page != 2) { kb_type(c); if (kb_page == 1 && !kb_caps) kb_page = 0; } return; }
+    if (kb_col == KB_SHIFT) kb_shift();
+    else if (kb_col == KB_SYMBOLS) { kb_page = kb_page == 2 ? 0 : 2; kb_caps = 0; beep = SFX_SELECT; }
+    else if (kb_col == KB_SPACE) kb_type(' ');
+    else if (kb_col == KB_DEL) { if (n) { buf[n - 1] = 0; beep = SFX_BACK; } else beep = SFX_MISS; }
+    else if (kb_col == KB_SHOW) { kb_hide ^= 1; beep = SFX_SELECT; }
+}
+static void wifi_keys(int press) {
+    int a = press & BTN_A, b = press & BTN_B;
+    if (wf_mode == WF_KEYS) { kb_press(press); return; }
+    if (wf_mode == WF_JOINING) { // B does nothing: a join always ends by itself, and a failed one goes back to the Wi-Fi it was on first
+        int s = getenv("PARK_WIFI") ? status("status") : 0;
+        FILE *f;
+        if (s == 1) { kb_forget(); wf_note = "Joined!"; wf_mode = WF_NOTE; since = 0; beep = SFX_CONFIRM; read_ssid(); strcpy(wf_here, wf_to.name); for (int i = 0; i < net_count; i++) { nets[i].here = !strcmp(nets[i].hex, wf_to.hex); if (nets[i].here) nets[i].known = 1; } qsort(nets, net_count, sizeof *nets, wf_order); wf_at = 0; }
+        else if (s < 0 || since > 120 * 60) { // wifi.sh gives up long before 2 minutes
+            wf_why[0] = 0;
+            if ((f = fopen(run_file("wifi.why"), "r"))) { if (!fgets(wf_why, sizeof wf_why, f)) wf_why[0] = 0; fclose(f); wf_why[strcspn(wf_why, "\n")] = 0; }
+            wf_mode = WF_FAILED; wf_yes = 0; beep = SFX_MISS;
+        }
+        return;
+    }
+    if (wf_mode == WF_NOTE) { if ((a || b) && since > 20) { beep = SFX_BACK; wf_list(); } else if (wf_note[0] == 'J' && since > 90) wf_list(); return; }
+    if (wf_mode == WF_FAILED) { // A: try again (the keyboard when it was the password), B: back to the list
+        if (a && wf_to.hidden) { // "Other...": a wrong password back to the password, a name that didn't answer back to the name, both as typed
+            beep = SFX_CONFIRM;
+            if (!strcmp(wf_why, "password")) kb_open(&wf_to, 1); else if (!strcmp(wf_why, "gone")) kb_open_name(1); else wf_join(&wf_to, wf_pass[0] ? wf_pass : "-");
+        }
+        else if (a) { beep = SFX_CONFIRM; if (!strcmp(wf_why, "password") || (!wf_to.known && wf_to.kind != 'o')) kb_open(&wf_to, 1); else wf_join(&wf_to, wf_to.known ? "=" : "-"); }
+        else if (b) { beep = SFX_BACK; kb_forget(); wf_list(); }
+        return;
+    }
+    if (wf_mode == WF_FORGET) {
+        if (press & (BTN_UP | BTN_DOWN)) { wf_yes ^= 1; beep = SFX_SELECT; }
+        else if (b || (a && !wf_yes)) { beep = SFX_BACK; wf_mode = WF_LIST; }
+        else if (a) { beep = SFX_CONFIRM; wifi("forget", wf_to.hex); for (int i = 0; i < net_count; i++) if (!strcmp(nets[i].hex, wf_to.hex)) { nets[i].known = 0; if (nets[i].signal == -999) nets[i] = nets[--net_count]; }
+                      qsort(nets, net_count, sizeof *nets, wf_order); wf_at = 0; wf_note = "Forgotten."; wf_mode = WF_NOTE; since = 0; }
+        return;
+    }
+    if (since % 30 == 1) read_nets();
+    if (press & (BTN_UP | BTN_DOWN) && net_count) { wf_at = (wf_at + (press & BTN_UP ? net_count : 1)) % (net_count + 1); beep = SFX_SELECT; wf_flash = 0; } // net_count: "Other..."
+    if (b) { beep = SFX_BACK; kb_forget(); wifi("off", ""); go(SETTINGS); set_at = SET_WIFI; return; }
+    if (wf_at >= net_count) { if (a) { beep = SFX_CONFIRM; kb_open_name(0); } return; } // "Other...": a hidden network
+    const struct Wnet *n = &nets[wf_at];
+    if (press & (KEY_Y | KEY_X) && n->known) { // forget, never one in use: the Miyoo must keep the Wi-Fi it uses (Adam reaches it over it)
+        if (n->keep) { beep = SFX_MISS; wf_flash = ticks + 150; } else { beep = SFX_SELECT; wf_to = *n; wf_mode = WF_FORGET; wf_yes = 0; }
+        return;
+    }
+    if (!a || n->here) return; // A on the one it is on: nothing to do, and nothing went wrong (the hint has no A there)
+    if (n->signal == -999) { beep = SFX_MISS; wf_flash = ticks + 150; } // not nearby
+    else if (n->kind == 'w' || n->kind == 'e') { beep = SFX_MISS; wf_note = n->kind == 'w' ? "This Wi-Fi is too old (WEP).\nThe Miyoo can't join it." : "This Wi-Fi needs a user name.\nThe Miyoo can't join it."; wf_mode = WF_NOTE; since = 0; }
+    else if (n->known) { beep = SFX_CONFIRM; wf_join(n, "="); }
+    else if (n->kind == 'o') { beep = SFX_CONFIRM; wf_join(n, "-"); }
+    else { beep = SFX_CONFIRM; kb_open(n, 0); }
 }
 static void show_top(int g, int list) { if (!(g & BESTS) && g >= PARTY && !(g & ENDLESS)) return; if (list < 0) { list = 0; scores_best(g, -1, &list); } look = g; look_list = list; beep = SFX_CONFIRM; }
 static void top_keys(int press) { // a top 5 is open
@@ -492,8 +681,9 @@ static void menus(int press) {
         else if (b) { go(TITLE); was = cursor = 1; }
         break;
     case SETTINGS: { // set_at is its cursor: cursor stays 0
-        int k = settings_keys(press, 1);
-        if (k > 0) { go(WHO); who_from = SETTINGS; cursor = my_place(); }
+        int k = settings_keys(press, 1, 1);
+        if (k == 2) wifi_open();
+        else if (k > 0) { go(WHO); who_from = SETTINGS; cursor = my_place(); }
         else if (k < 0) { go(MENU); cursor = 3; }
         return; // settings_keys() chose the sound
     }
@@ -541,6 +731,7 @@ static void menus(int press) {
         if (a) join_room(join_tab, "");
         else if (b) { link_close(); wifi("off", ""); go(MENU); was = cursor = 1; }
         break;
+    case WIFI: wifi_keys(press); return; // it chooses its own sounds
     case LINKING: if (b) cancel(); else linking(); break;
     case MESSAGE:
         if (!(a || b) || since < 30) return;
@@ -731,7 +922,7 @@ static void in_room(int held, int press, int time) { // time: see dpad_time()
         leaving = 1; cursor = 0; opened = ticks; beep = SFX_SELECT;
         if (start) start_pause();
     } else if (leaving == 5) {
-        int k = settings_keys(press, who_ok());
+        int k = settings_keys(press, who_ok(), 0); // never the Wi-Fi in a room: it would end it
         if (k < 0) leaving = 1; // back on "Settings"
         else if (k > 0) { leaving = my_pause = 0; net_ask(&net, CMD_WHO); } // "Who are you?" again
     } else if (leaving == 6) { // Records, like on the Multi-player screen
@@ -834,25 +1025,182 @@ static void volume_bars(int x, int cy, int level, int on) { // 5 steps, growing
         rect(x + i * 9 + 1, cy + 7 - h, 5, h - 2, i >= level ? RGB(208, 200, 184) : on ? RGB(24, 144, 64) : RGB(144, 152, 168));
     }
 }
-static void draw_settings(int who_ok, int chr) { // the same in a room and outside. chr: who you are now
-    static const char *const label[SETTING_ROWS] = { "Music", "Sound effects", "Music volume", "Sound volume", "Change who you are" };
+static void draw_settings(int who_ok, int chr, int wifi_ok) { // the same in a room and outside. chr: who you are now. wifi_ok: not in a room (0151)
+    static const char *const label[SETTING_ROWS] = { "Music", "Sound effects", "Music volume", "Sound volume", "Wi-Fi", "Change who you are" };
     char t[40];
     ui_page("Settings", ticks);
     box(4, 18, 232, 144);
     for (int i = 0; i < SETTING_ROWS; i++) {
-        int y = 24 + i * 27, cy = y + 13, on = i == set_at, dim = i == SET_WHO && !who_ok;
-        if (on) { rect(8, y, 224, 26, RGB(255, 228, 136)); text(16 + (ticks / 20 & 1), cy, ">", RED); }
+        int y = 22 + i * 23, cy = y + 11, on = i == set_at, dim = !setting_ok(i, who_ok, wifi_ok);
+        if (on) { rect(8, y, 224, 22, RGB(255, 228, 136)); text(16 + (ticks / 20 & 1), cy, ">", RED); }
         text_at(26, cy, label[i], dim ? GREY : on ? RED : DARK);
         if (i <= SET_SOUND) { int v = i ? set.sound : set.music; ui_tag(196, cy, v ? "On" : "Off", v ? RGB(24, 144, 64) : RGB(112, 120, 136)); }
-        else if (i < SET_WHO) {
+        else if (i < SET_WIFI) {
             int v = i == SET_MUSIC_VOLUME ? set.music_volume : set.sound_volume, ok = i == SET_MUSIC_VOLUME ? set.music : set.sound;
             volume_bars(170, cy, v, ok);
             if (on) { text(161, cy, "<", v > 1 ? RED : GREY); text(222, cy, ">", v < LOUDEST ? RED : GREY); }
+        } else if (i == SET_WIFI) {
+            const char *on_wifi = wf_here[0] ? wf_here : wifi_name;
+            if (!wifi_ok) text_at(224 - text_width("Not in a room"), cy, "Not in a room", GREY);
+            else if (on_wifi[0]) { const char *w = fit_width(on_wifi, 120); text_at(224 - text_width(w), cy, w, DARK); }
+            else text_at(224 - text_width("Choose"), cy, "Choose", DARK);
         } else if (who_ok) { sprite(&art_mini[chr], MINI_DOWN, 222 - text_width(names[chr]) - 10, cy - 1, 0); text_at(224 - text_width(names[chr]), cy, names[chr], DARK); }
         else text_at(224 - text_width("In the park"), cy, "In the park", GREY);
     }
-    snprintf(t, sizeof t, "%s", set_at <= SET_SOUND ? "A: Change  B: Back  SELECT: Music" : set_at < SET_WHO ? "A: Louder  B: Back  Left/Right: Volume" : who_ok ? "A: Choose  B: Back" : "B: Back");
+    snprintf(t, sizeof t, "%s", set_at <= SET_SOUND ? "A: Change  B: Back  SELECT: Music" : set_at < SET_WIFI ? "A: Louder  B: Back  Left/Right: Volume" : "A: Choose  B: Back");
     ui_hint(t);
+}
+// The Wi-Fi screen (0151)
+static void lock_icon(int x, int cy, int c) { frame(x + 1, cy - 5, 5, 4, c); rect(x, cy - 2, 7, 6, c); } // 7x9
+static int kb_glyph(int x, int cy, int ch, int c) { // the font draws {|}~^_`<>@ as pictures (a star, a present, a note, a heart...): these are drawn by hand. Returns the width
+    switch (ch) {
+    case '|': rect(x + 2, cy - 6, 1, 12, c); break;
+    case '_': rect(x, cy + 4, 6, 1, c); break;
+    case '^': for (int i = 0; i < 5; i++) rect(x + i, cy - 2 - (i < 3 ? i : 4 - i), 1, 1, c); break;
+    case '`': rect(x + 1, cy - 6, 1, 1, c); rect(x + 2, cy - 5, 1, 1, c); break;
+    case '~': for (int i = 0; i < 6; i++) rect(x + i, cy - (i == 1 || i == 2 || i == 5), 1, 1, c); break;
+    case '<': case '>': for (int i = 0; i < 7; i++) { int d = i < 3 ? 3 - i : i - 3; rect(ch == '<' ? x + 1 + d : x + 4 - d, cy - 4 + i, 1, 1, c); } break;
+    case '@': rect(x + 1, cy - 5, 5, 1, c); rect(x, cy - 4, 1, 7, c); rect(x + 6, cy - 4, 1, 5, c); rect(x + 1, cy + 3, 5, 1, c); frame(x + 2, cy - 3, 3, 4, c); rect(x + 5, cy, 1, 1, c); return 8;
+    default: { int k = ch == '{' ? 1 : -1, m = x + 2 + (k < 0); // { and }
+        rect(m, cy - 5, 1, 4, c); rect(m, cy + 2, 1, 4, c); rect(m - k, cy - 1, 1, 3, c); rect(m + k, cy - 6, 1, 1, c); rect(m + k, cy + 6, 1, 1, c); }
+    }
+    return 7;
+}
+static int kb_special(int ch) { return ch && strchr("{|}~^_`<>@", ch); }
+static int kb_width(const char *t) { int w = 0; for (; *t; t++) w += kb_special(*t) ? *t == '@' ? 8 : 7 : text_width((char[]){ *t, 0 }); return w; }
+static void kb_text(int x, int cy, const char *t, int ink, int color) { // text with the hand-drawn letters; color: theirs
+    for (; *t; t++) {
+        if (kb_special(*t)) x += kb_glyph(x, cy, *t, color);
+        else { char one[2] = { *t, 0 }; text_at(x, cy, one, ink); x += text_width(one); }
+    }
+}
+static void wifi_dots(int cy, const char *t, int ink) { text(120, cy, dots(t), ink); }
+static void draw_keyboard(void) {
+    char t[80], shown[70];
+    ui_page("Wi-Fi", ticks);
+    box(4, 18, 232, 144);
+    const char *buf = kb_buf();
+    if (kb_for) snprintf(t, sizeof t, "The hidden Wi-Fi's name");
+    else snprintf(t, sizeof t, "Password for %s", fit_width(wf_to.name, 120));
+    text(120, 28, t, RED);
+    rect(10, 36, 220, 16, RGB(120, 112, 128)); rect(11, 37, 218, 14, 0xFFFF);
+    int n = strlen(buf);
+    if (!n && (kb_for || wf_to.hidden)) text_at(20, 44, kb_for ? "Exactly as it is, capitals too" : "None? Then just OK", GREY); // what to type
+    for (int i = 0; i < n; i++) shown[i] = kb_hide ? '*' : buf[i];
+    shown[n] = 0;
+    const char *from = shown;
+    while (kb_width(from) > 206) from++; // a long one shows its end
+    kb_text(14, 44, from, DARK, RGB(56, 48, 64));
+    if (ticks / 20 & 1) rect(15 + kb_width(from), 38, 1, 12, RGB(232, 48, 48));
+    for (int r = 0; r < 4; r++) for (int c = 0; c < KB_COLS; c++) {
+        int ch = kb_keys[kb_page][r][c], x = 10 + c * 20, y = 56 + r * 19, on = kb_row == r && kb_col == c;
+        if (ch == ' ' && kb_page == 2) continue;
+        rect(x, y, 19, 18, RGB(120, 112, 128)); rect(x + 1, y + 1, 17, 16, on ? RGB(255, 228, 136) : RGB(250, 246, 238));
+        if (kb_special(ch)) kb_glyph(x + (ch == '@' ? 6 : 7), y + 9, ch, on ? RGB(232, 48, 48) : RGB(56, 48, 64));
+        else { char one[2] = { ch, 0 }; text(x + 10, y + 9, one, on ? RED : DARK); }
+    }
+    static const char *const wide[KB_WIDE] = { "Shift", "#+=", "Space", "Del", "Hide", "OK" };
+    for (int k = 0; k < KB_WIDE; k++) {
+        int x = kb_wide_x[k], w = kb_wide_x[k + 1] - x - 1, y = 133, on = kb_row == 4 && kb_col == k, lit = (k == KB_SHIFT && kb_page == 1) || (k == KB_SHOW && kb_hide);
+        const char *label = k == KB_SYMBOLS && kb_page == 2 ? "abc" : k == KB_SHOW && kb_hide ? "Show" : k == KB_SHIFT && kb_caps ? "CAPS" : wide[k];
+        rect(x, y, w, 18, RGB(120, 112, 128)); rect(x + 1, y + 1, w - 2, 16, on ? RGB(255, 228, 136) : lit ? RGB(200, 224, 255) : k == KB_OK ? RGB(200, 240, 208) : RGB(250, 246, 238));
+        text(x + w / 2, y + 9, label, on ? RED : DARK);
+    }
+    ui_hint(wf_flash <= ticks ? "A: Type  B: Delete  Y: Space  L/R: Shift" : kb_for ? "Type its name, then OK" : wf_to.hidden ? "8 letters or more, or none" : "At least 8 letters, then OK");
+}
+static void draw_wifi(void) {
+    if (wf_mode == WF_KEYS) { draw_keyboard(); return; }
+    ui_page("Wi-Fi", ticks);
+    box(4, 18, 232, 144);
+    if (wf_mode == WF_JOINING || wf_mode == WF_FAILED || wf_mode == WF_NOTE) {
+        char t[80];
+        waves(120, 54);
+        if (wf_mode == WF_JOINING) {
+            char step[16] = ""; FILE *f = fopen(run_file("wifi.step"), "r");
+            if (f) { if (!fgets(step, sizeof step, f)) step[0] = 0; fclose(f); }
+            snprintf(t, sizeof t, "Joining %s", fit_width(wf_to.name, 150)); wifi_dots(86, t, RED);
+            snprintf(t, sizeof t, "Going back to %s", fit_width(wf_prev[0] ? wf_prev : "the last Wi-Fi", 110));
+            text(120, 104, !strncmp(step, "join", 4) ? "Saying hello" : !strncmp(step, "check", 5) ? "Checking the password" : !strncmp(step, "address", 7) ? "Getting an address" :
+                           !strncmp(step, "back", 4) ? t : "Looking for it", DARK);
+            text(120, 122, "This can take a minute", DARK);
+            ui_hint("One moment");
+        } else if (wf_mode == WF_FAILED) {
+            snprintf(t, sizeof t, "Couldn't join %s", fit_width(wf_to.name, 130)); text(120, 82, t, RED);
+            int pw = !strcmp(wf_why, "password"), gone = !strcmp(wf_why, "gone");
+            if (gone && wf_to.hidden) { text(120, 100, "It didn't answer. Check the", DARK); text(120, 114, "name, or go closer to it.", DARK); } // "Other...": most likely a typo in the name
+            else {
+            text(120, 100, pw ? "The password didn't work." : !strcmp(wf_why, "address") ? "It let the Miyoo in, but didn't" : gone ? "It didn't answer. Go closer" : "Something went wrong.", DARK);
+            text(120, 114, pw ? "Check it and try again." : !strcmp(wf_why, "address") ? "give it an address. Try again." : gone ? "to it and try again." : "Try again.", DARK);
+            }
+            snprintf(t, sizeof t, "Still on %s", fit_width(wf_here[0] ? wf_here : wf_prev, 150));
+            if (wf_prev[0]) text(120, 136, t, GREEN);
+            ui_hint(pw ? "A: Type it again  B: Back" : gone && wf_to.hidden ? "A: Check the name  B: Back" : "A: Try again  B: Back");
+        } else {
+            lines(88 - (strchr(wf_note, '\n') ? 9 : 0), wf_note, wf_note[0] == 'J' || wf_note[0] == 'F' ? RED : DARK);
+            if (wf_note[0] == 'J') { char t2[60]; snprintf(t2, sizeof t2, "On %s now", fit_width(wf_to.name, 170)); text(120, 112, t2, DARK); }
+            ui_hint("A: OK");
+        }
+        return;
+    }
+    // the list: two headers and the networks, 15 pixels a line, 9 lines
+    int rows[40], kinds[40], count = 0, my = 0;
+    for (int i = 0; i < net_count; i++) my += nets[i].known || nets[i].here;
+    for (int i = 0; i < net_count; i++) {
+        if (i == 0 && my) { kinds[count] = -1; rows[count++] = 0; }
+        if (i == my) { kinds[count] = -2; rows[count++] = 0; }
+        kinds[count] = 0; rows[count++] = i;
+    }
+    if (net_count && my == net_count) { kinds[count] = -2; rows[count++] = 0; } // "Other..." goes under "Other networks", also when there are none
+    kinds[count] = -3; rows[count++] = net_count; // "Other...": a hidden network
+    int at = 0; for (int k = 0; k < count; k++) if ((!kinds[k] || kinds[k] == -3) && rows[k] == wf_at) at = k;
+    if (at > 0 && kinds[at - 1] < 0) at--; // its header too
+    if (at < wf_top) wf_top = at;
+    if (at >= wf_top + 9) wf_top = at - 8;
+    if (wf_top > count - 9) wf_top = count > 9 ? count - 9 : 0;
+    if (!net_count) {
+        waves(120, 70);
+        if (getenv("PARK_WIFI") && status("status") < 0) { text(120, 104, "The Wi-Fi didn't start.", RED); text(120, 120, "Go back and try again.", DARK); }
+        else if (!nets_read) wifi_dots(104, "Looking for Wi-Fi", RED);
+        else { wifi_dots(104, "No Wi-Fi nearby yet", RED); text(120, 120, "Still looking", DARK); }
+    }
+    for (int k = net_count ? wf_top : count - 1, y = net_count ? 22 : 142; k < count && k < wf_top + 9; k++, y += 15) { // no networks: "Other..." alone at the bottom
+        int cy = y + 7;
+        if (kinds[k] == -3) {
+            int on = wf_at >= net_count;
+            if (on) { rect(8, y, 224, 15, RGB(255, 228, 136)); text(13 + (ticks / 20 & 1), cy, ">", RED); }
+            text_at(38, cy, "Other...", on ? RED : DARK);
+            continue;
+        }
+        if (kinds[k] < 0) { text_at(12, cy, kinds[k] == -1 ? "My networks" : "Other networks", BLUE); rect(12, y + 14, 216, 1, RGB(208, 200, 184)); continue; }
+        const struct Wnet *n = &nets[rows[k]];
+        int on = rows[k] == wf_at, far_ = n->signal == -999, cant = n->kind == 'w' || n->kind == 'e';
+        if (on) { rect(8, y, 224, 15, RGB(255, 228, 136)); text(13 + (ticks / 20 & 1), cy, ">", RED); }
+        if (!far_) ui_signal(22, cy - 5, bars_of(n->signal));
+        text_at(38, cy, fit_width(n->name, n->here ? 140 : 160), far_ || cant ? GREY : on ? RED : DARK);
+        if (n->here) ui_tag(198, cy, "On", RGB(24, 144, 64));
+        else if (far_) text_at(226 - text_width("Not here"), cy, "Not here", GREY);
+        else if (cant) text_at(226 - text_width("Can't"), cy, "Can't", GREY);
+        else if (n->kind == 's' && !n->known) lock_icon(218, cy, RGB(120, 112, 128));
+    }
+    if (wf_top) ui_arrow(228, 21, 1, RGB(120, 112, 128));
+    if (wf_top + 9 < count) ui_arrow(228, 158, 0, RGB(120, 112, 128));
+    if (wf_mode == WF_FORGET) { // like the START menu's "are you sure"
+        char t[80];
+        shade(0, 0, GW, GH, RGB(16, 24, 72), 24);
+        box(16, 52, 208, 88);
+        snprintf(t, sizeof t, "Forget %s?", fit_width(wf_to.name, 140)); text(120, 66, t, RED);
+        text(120, 82, "The Miyoo won't join it by itself", DARK); text(120, 94, "and forgets its password.", DARK);
+        for (int i = 0; i < 2; i++) {
+            int y = 112 + i * 16;
+            if (i == wf_yes) { rect(24, y - 8, 192, 16, RGB(255, 228, 136)); text(34 + (ticks / 20 & 1), y, ">", RED); }
+            text(120, y, i ? "Yes, forget it" : "No", i == wf_yes ? RED : DARK);
+        }
+        ui_hint("A: Choose  B: Back");
+        return;
+    }
+    const struct Wnet *n = wf_at < net_count ? &nets[wf_at] : NULL;
+    ui_hint(!n ? "A: Type a hidden Wi-Fi  B: Back" : wf_flash > ticks ? n->here ? "You're on it. Join another first" : n->keep ? "It's in use. Join another first" : n->signal == -999 ? "It isn't nearby" : "B: Back" :
+            n->here ? "B: Back" : n->signal == -999 ? n->keep ? "B: Back" : "B: Back  Y: Forget" : n->known && !n->keep ? "A: Join  B: Back  Y: Forget" : "A: Join  B: Back");
 }
 static void music_note(void) { // SELECT: a small tag, like single player's "Music On". In the hint line left of the hints, or else at the top right:
     if (ticks >= toast || toast - ticks > 75) return;          // never over a menu's text (at 150 it hid the end of "Music, sounds, who you are")
@@ -895,7 +1243,7 @@ static void draw_screen(void) {
         break;
     case WHO: ui_who(cursor, 0, ticks); ui_hint("A: That's me!  B: Back"); break;
     case MENU: {
-        static const char *const what[4][2] = { { "Open a room", "The others join you there" }, { "Join a room", "Find a room, or enter a code" }, { NULL, "Not you? Change it here" }, { "Settings", "Music, sounds, who you are" } };
+        static const char *const what[4][2] = { { "Open a room", "The others join you there" }, { "Join a room", "Find a room, or enter a code" }, { NULL, "Not you? Change it here" }, { "Settings", "Music, Wi-Fi, who you are" } };
         ui_page("Multi-player", ticks);
         for (int i = 0; i < 4; i++) { // 4 short cards
             int y = 19 + i * 36, hop = i == cursor ? ticks / 16 & 1 : 0;
@@ -910,7 +1258,8 @@ static void draw_screen(void) {
         ui_hint("A: Choose  B: Back  Y: Records"); // SELECT: Music doesn't fit: Settings says it
         break;
     }
-    case SETTINGS: draw_settings(1, me_chr); break;
+    case SETTINGS: draw_settings(1, me_chr, 1); break;
+    case WIFI: draw_wifi(); break;
     case SCORES: ui_records(wins, cursor, me_chr, ticks); break;
     case HOW: { // four short cards (0147), the same one-line explanations as Join's tabs, shorter
         static const char *const what[WAYS][2] = { { "Nearby", "Miyoos talk, no internet" }, { "Home Wi-Fi", "Everyone on the same Wi-Fi" }, { "Direct, by code", "You need good internet" }, { "Park server, by code", "For different houses" } };
@@ -971,7 +1320,7 @@ static void draw_screen(void) {
         if (!room_count) {
             box(4, 35, 232, 96);
             waves(120, 61); sprite(&art_people[me_chr], walk_frame(ticks), 120, 71, 0);
-            if (off) { text(120, 101, "Connect it to Wi-Fi", RED); text(120, 116, "in Onion's Settings", DARK); }
+            if (off) { text(120, 101, "Connect it to Wi-Fi", RED); text(120, 116, "in Settings: Wi-Fi", DARK); } // 0151: our own Wi-Fi screen
             else if (lan && wifi_status() != 1) { text(120, 101, dots("Getting on Wi-Fi"), RED); text(120, 116, "Then it looks for rooms", DARK); }
             else { text(120, 101, dots("Looking for rooms"), RED); text(120, 116, "Ask someone to press \"Open a room\"", DARK); }
             if (lan && !off && wifi_name[0] && since > 600) { text(120, 141, "No rooms? Both need this Wi-Fi.", YELLOW); text(120, 155, "Some Wi-Fi blocks it: try Nearby", YELLOW); } // school or hotel Wi-Fi keeps devices apart
@@ -1001,7 +1350,7 @@ static void draw_screen(void) {
             else { text(120, 76, dots("Waiting for the room"), RED); text(120, 92, "This Miyoo keeps trying", DARK); }
             ui_hint("START: Menu");
         }
-        if (leaving == 5) draw_settings(who_ok(), net.seat >= 0 ? pick_order[net.live.seat[net.seat].cursor] : me_chr);
+        if (leaving == 5) draw_settings(who_ok(), net.seat >= 0 ? pick_order[net.live.seat[net.seat].cursor] : me_chr, 0);
         else if (leaving == 6) ui_records(wins, cursor, net.seat >= 0 ? pick_order[net.live.seat[net.seat].cursor] : me_chr, ticks);
         else if (leaving) {
             build_menu();
@@ -1128,7 +1477,7 @@ static int test_keys(void) {
     }
     if (ticks % 30 == 0) {
         FILE *f = fopen(run_file("state"), "w");
-        if (f) { fprintf(f, "where %d tab %d mode %d hosting %d wifi %d name %s rooms %d net %d seat %d phase %d since %d\n", where, join_tab, mode, hosting, wifi_status(), wifi_name, room_count, net.status, net.seat, (int)net.live.phase, since); fclose(f); }
+        if (f) { fprintf(f, "where %d tab %d mode %d hosting %d wifi %d name %s rooms %d net %d seat %d phase %d since %d wifiscreen %d nets %d at %d\n", where, join_tab, mode, hosting, wifi_status(), wifi_name, room_count, net.status, net.seat, (int)net.live.phase, since, wf_mode, net_count, wf_at); fclose(f); }
     }
     static const char *const names_[] = { "left", "right", "up", "down", "a", "b", "start", "l", "r", "select", "y", "x" };
     static const int bits[] = { BTN_LEFT, BTN_RIGHT, BTN_UP, BTN_DOWN, BTN_A, BTN_B, KEY_START, KEY_L, KEY_R, KEY_SELECT, KEY_Y, KEY_X };
@@ -1159,8 +1508,10 @@ void retro_run(void) {
     press &= ~KEY_SELECT;
     int time = dpad_time(held);
     if (time >= 24 && time % 8 == 0 && where != ROOM) press |= held & 15;
+    kb_held_b = where == WIFI && wf_mode == WF_KEYS && held & BTN_B ? kb_held_b + 1 : 0; // the keyboard: B held deletes on, like the d-pad repeats
+    if (kb_held_b >= 24 && kb_held_b % 4 == 0) press |= KEY_REPEAT_B;
     if (where == ROOM) in_room(held & GAME_KEYS, press, time);
-    else menus(press & KEY_START && where == TITLE ? BTN_A : press & ~KEY_START);
+    else menus(press & KEY_START && where == TITLE ? BTN_A : where == WIFI ? press : press & ~KEY_START); // the Wi-Fi keyboard: START is OK
     guard_room();
     draw();
     scale();
