@@ -15,3 +15,8 @@ Adam, 2026-12-12: switching Wi-Fi on a Miyoo means typing the password again eve
 
 - Never break the connection Adam uses to reach the Miyoos (his phone's hotspot, SSH): decision 0135 and the "keep Wi-Fi and SSH" rule. A failed join goes back to the network that worked.
 - Onion's own files keep working: if Onion rewrites `/appconfigs/wpa_supplicant.conf` with one network, Christmas Park puts the remembered ones back next time it runs. Keep a backup before writing it.
+
+## Adam's answers after the build (2026-12-12)
+
+- **Joining a network in our Wi-Fi screen turns the Miyoo's Wi-Fi on for good,** also in Onion's own setting, so a gift Miyoo whose Wi-Fi was off keeps it on after the game closes. Only joining a network on purpose in our screen does this; opening the screen or the game never changes Onion's Wi-Fi setting.
+- **An "Other..." line** in our Wi-Fi screen adds a hidden network: type its name, then its password, with the same keyboard. It is remembered like any other network.
