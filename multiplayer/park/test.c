@@ -812,6 +812,36 @@ static void pong_idle(void) {
     assert(P->stage != 0 && P->tables == 3);
     printf("  ok: Ping Pong's pick screen: who presses nothing for 20 s is paired by a CPU (at %.1f s)\n", f / 60.0);
 }
+// 0155: Ping Pong's CPU attacks an easy ball (a plain return it needn't run far for) with a power shot, as Christmas Park's CPU does, but only against a person:
+// against a CPU (Match.cpus) it attacks only lobs, as before. The person here is the how-to's player (plain returns only), seat 1 a CPU of every form.
+// Mode 2 (0155 fixer): the person leaves after 30 s (here[0] 0: a CPU plays for them): from the next point on it is CPU against CPU, so no attacks.
+// (It attacks only while it isn't ahead and never at deuce, ATTACK_LEAD: pongcpu.sh measures that; this player never misses, so it wins few points)
+static void pong_attack(void) {
+    const GameDef *d = NULL;
+    for (int k = 0; k < game_count; k++) if (!strcmp(games[k]->name, "Ping Pong")) d = games[k];
+    if (!d) return;
+    static uint64_t mem[GAME_BYTES / 8];
+    static Match m;
+    const TableHead *T = &((const PongFull *)mem)->t0;
+    long held[3] = { 0 }, pts[3][2] = { { 0 } };
+    for (int mode = 0; mode < 3; mode++) for (int luck = 1; luck <= 12; luck++) {
+        memset(&m, 0, sizeof m); memset(mem, 0, sizeof mem);
+        m.seed = 900 + luck; m.luck = luck; m.players = 2; m.here[0] = m.here[1] = 1; m.who[0] = 0; m.who[1] = 1; m.cpus = mode == 1 ? 3 : 2;
+        d->start(mem, &m);
+        int left_at = -1; // mode 2: the score when they left
+        for (int f = 0; f < 60 * 60 * 15 && !m.over; f++) {
+            if (mode == 2 && f == 60 * 30) { m.here[0] = 0; left_at = T->score[0] + T->score[1]; }
+            for (int p = 0; p < 2; p++) { int now = p ? d->cpu(mem, &m, 1) : m.here[0] ? d->demo(mem, &m, 0, 0) : 0; m.pressed[p] = now & ~m.held[p]; m.held[p] = now; m.lag[p] = 0; }
+            int counts = mode < 2 || (left_at >= 0 && T->score[0] + T->score[1] > left_at); // mode 2: from the first point after they left
+            if (counts && T->phase == 1 && m.held[1] & (BTN_A | BTN_B)) held[mode]++; // RALLY: the CPU holds A or B for a power shot
+            d->step(mem, &m); m.tick++;
+        }
+        assert(m.over); // every match ends
+        pts[mode][0] += T->score[0]; pts[mode][1] += T->score[1];
+    }
+    assert(held[0] > 0 && held[1] == 0 && held[2] == 0);
+    printf("  ok: Ping Pong's CPU attacks easy balls only against a person (0155): it held A/B %ld frames, 0 against a CPU, 0 after the person left; the how-to player (who never misses) won %ld of %ld points\n", held[0], pts[0][0], pts[0][0] + pts[0][1]);
+}
 // Curling 2 v 2 (version 24): each person throws 2 stones in a row, the teams taking turns; someone who leaves: the teammate throws the rest.
 // CurlHead: the start of games/curling.c's Curl (keep it the same)
 typedef struct { int32_t phase, t, end, turn, turns, lead, thrower; } CurlHead;
@@ -2984,7 +3014,7 @@ int main(int argc, char **argv) {
             test_teams = 2; one_game(g, 4, 0, NULL); if (d->max > 5) one_game(g, 5, 0, NULL);
             test_teams = 0;
         }
-        if (!strcmp(d->name, "Ping Pong")) { pong_picks(); pong_hold(); pong_finish(); pong_idle(); }
+        if (!strcmp(d->name, "Ping Pong")) { pong_picks(); pong_hold(); pong_finish(); pong_idle(); pong_attack(); }
         if (!strcmp(d->name, "Curling")) curling_pairs();
         if (!strcmp(d->name, "Snow Brawl")) brawl_lift();
         if (!strcmp(d->name, "Snowball Dodge")) dodge_blizzard();

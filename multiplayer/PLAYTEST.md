@@ -87,6 +87,14 @@ Decision 0151. The Miyoo remembers every Wi-Fi it was on, and joins whichever is
 13. **Wi-Fi stays on:** on a Miyoo with Wi-Fi off in Onion's settings, open Multi-player, Settings, Wi-Fi, and join a network (that turns the Wi-Fi chip on for the screen). Close Christmas Park: Onion's menu should now show Wi-Fi on, and it should still be on after you turn the Miyoo off and on again. Also check: change the volume a few times in Onion's menu afterwards, then look again (Onion's button helper keeps its own copy of the settings; tell Claude if Wi-Fi went off). Just opening the Wi-Fi screen, or a failed join, must leave Onion's setting as it was.
 14. **For Claude, over SSH, after 13:** `grep wifi /mnt/SDCARD/system.json /mnt/SDCARD/.tmp_update/config/system/*.json` should show `1` in both, and `ls /mnt/SDCARD/Saves/CurrentProfile/christmas_park_wifi/` should show the two `onion-...json.bak` backups.
 
+## Next version: Ping Pong's CPUs fight back
+
+Decision 0155. Not in v2.6.0: try it once the next version is on the Miyoos. Alone or with someone, against CPUs.
+1. **The CPU attacks:** play a CPU a few times. When you send it an easy, slow return, it sometimes answers with a fast power shot of its own (before, it only ever pushed the ball back, and only smashed high floaters). Can you get to those shots? Does it win points by itself now?
+2. **It goes easy when it leads:** when the CPU is ahead, and at 4-4 and after, it only pushes the ball back, so you can always catch up and the end is yours to win. Does it feel like a real match, or can you tell it is letting you back in?
+3. **Easy is still easy:** a beginner (and a small kid who just pushes the ball back) should still win nearly every match against every CPU, the best one (about 1 in 9) included, but no longer every point. If any CPU feels too strong, or all too weak, say which, and who was playing.
+4. **CPU against CPU** is as before: in teams, the CPUs' matches look the same and still end.
+
 ## New in version 27: starting, the cabinet, and small games
 
 Decision 0152. Version 26 Miyoos can't join version 27 rooms. Two Miyoos are enough for most of it; the cabinet hand-off is best with three.
