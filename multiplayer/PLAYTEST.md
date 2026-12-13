@@ -43,9 +43,9 @@ Open a room, press A at the game cabinet in front of the tree, choose CPUs and p
 - Teams: are 2 against 1 and 3 against 2 fair?
 - Hand it to someone who never played, and say nothing. Where do they get stuck?
 
-## Next version (28, not on the Miyoos yet): Snow Volleyball on a slow link
+## New in version 28 (v2.7.0): Snow Volleyball on a slow link
 
-Decision 0154. Only for a build made after tomorrow's playtest. Version 27 Miyoos can't join version 28 rooms, and the server must be turned on again for version 28. Best on the Server with Adam on the East Coast and Charly in California (your buttons arrive about 80 ms late there). On one Miyoo nothing changes. On Nearby and LAN (a little delay) it should feel more like one Miyoo than before: say if hitting there now feels too easy.
+Decision 0154. Version 27 Miyoos can't join version 28 rooms. Best on the Server with Adam on the East Coast and Charly in California (your buttons arrive about 80 ms late there). On one Miyoo nothing changes. On Nearby and LAN (a little delay) it should feel more like one Miyoo than before: say if hitting there now feels too easy.
 1. **Passes:** play 1 v 1 and 2 v 2 against CPUs and each other. Press A as the ball reaches you, like on one Miyoo. It should hit nearly as often as it does alone. Charly: say if passes now feel too easy, or if you reach balls you think you were too late for.
 2. **Spikes:** by the net, B then A quickly. It should spike (not set) as often as on one Miyoo.
 3. **Smash:** press A at the very top of your jump. It should be a "Smash!" as often as on one Miyoo.
@@ -54,9 +54,9 @@ Decision 0154. Only for a build made after tomorrow's playtest. Version 27 Miyoo
 6. **Returning spikes** is still harder than on one Miyoo: you see your own running a little late. Say how much it bothers you, and whether it feels unfair.
 7. **1 v 1 is still harder than on one Miyoo** on this long link (in the bot tests about 9 points in 100 fewer for beginners, 8 to 11 for good players). Teams of 2 or 3 should feel close to one Miyoo. Say whether 1 v 1 feels fair.
 
-## Next version: saves are kept through updates
+## New in v2.7.0: saves are kept through updates
 
-Decision 0156. Not in v2.6.0: only for the version after it. Nothing changes in how the games play, and it still plays with v2.6.0 Miyoos (version 27).
+Decision 0156. Nothing changes in how the games play.
 
 - **Copy the new version over the old one** (keep the old ChristmasPark folder, copy the new one over it). Open Multi-player: you should still be who you were (no "Who are you?"), your music and sound settings should be the same, and Records should still have your high scores, wins and Party wins.
 - **Reindeer Relay's personal bests start again.** Old ones added up all your legs and can't be compared with a single leg, so they're put aside (still in the file, not shown). Play one Relay game: your fastest leg should show as your best.
@@ -86,6 +86,14 @@ Decision 0151. The Miyoo remembers every Wi-Fi it was on, and joins whichever is
 12. **Other... (a hidden Wi-Fi):** at the very bottom of the list is "Other...". If your phone's hotspot can be hidden (iPhone: no; some Android phones and most home routers: yes), hide it, or use any hidden network you have. Press A on "Other...", type the name exactly (capitals too), OK, then the password, OK (for a network with no password, just press OK with nothing typed). Does it say "Joined!" and show it under "My networks"? Close Christmas Park and open it again: is it still remembered? Then type the name wrong on purpose: after a while it should say "It didn't answer. Check the name, or go closer to it." and "Still on" your hotspot; A shows the name as you typed it, to fix.
 13. **Wi-Fi stays on:** on a Miyoo with Wi-Fi off in Onion's settings, open Multi-player, Settings, Wi-Fi, and join a network (that turns the Wi-Fi chip on for the screen). Close Christmas Park: Onion's menu should now show Wi-Fi on, and it should still be on after you turn the Miyoo off and on again. Also check: change the volume a few times in Onion's menu afterwards, then look again (Onion's button helper keeps its own copy of the settings; tell Claude if Wi-Fi went off). Just opening the Wi-Fi screen, or a failed join, must leave Onion's setting as it was.
 14. **For Claude, over SSH, after 13:** `grep wifi /mnt/SDCARD/system.json /mnt/SDCARD/.tmp_update/config/system/*.json` should show `1` in both, and `ls /mnt/SDCARD/Saves/CurrentProfile/christmas_park_wifi/` should show the two `onion-...json.bak` backups.
+
+## New in version 28 (v2.7.0): Ping Pong's CPUs fight back
+
+Decision 0155. Alone or with someone, against CPUs.
+1. **The CPU attacks:** play a CPU a few times. When you send it an easy, slow return, it sometimes answers with a fast power shot of its own (before, it only ever pushed the ball back, and only smashed high floaters). Can you get to those shots? Does it win points by itself now?
+2. **It goes easy when it leads:** when the CPU is ahead, and at 4-4 and after, it only pushes the ball back, so you can always catch up and the end is yours to win. Does it feel like a real match, or can you tell it is letting you back in?
+3. **Easy is still easy:** a beginner (and a small kid who just pushes the ball back) should still win nearly every match against every CPU, the best one (about 1 in 9) included, but no longer every point. If any CPU feels too strong, or all too weak, say which, and who was playing.
+4. **CPU against CPU** is as before: in teams, the CPUs' matches look the same and still end.
 
 ## New in version 27: starting, the cabinet, and small games
 

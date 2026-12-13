@@ -1156,17 +1156,25 @@ static int demo_table(const Table *g, const Match *m, int p, int line) {
 // with a power shot, never a PERFECT one, a bit harder on Hard; the rest it returns the plain way (the game's automatic swing: a hard shot floats back high).
 // It starts running only after its reaction time, never runs the wrong way, and serves ok (Easy) to strong (Hard), with spin more often on Hard.
 // Every ball and serve is decided from a hash of m->seed and the score (luck()), never from a die: cpu() reads the state only, so every Miyoo agrees.
-typedef struct { int16_t react, speed, lob, miss, perfect_back, close_back, smash_save, fast_back, spin_back, serve_off, spin, pct_lo, pct_hi; } Level;
-static const Level CPU_EASY = { 12, 95, 20, 82, 30, 20, 70, 60, 65, 11, 0, 0, 15 }, CPU_HARD = { 8, 130, 60, 102, 60, 40, 0, 90, 85, 5, 45, 40, 50 };
+typedef struct { int16_t react, speed, lob, miss, perfect_back, close_back, smash_save, fast_back, spin_back, serve_off, spin, pct_lo, pct_hi, attack; } Level;
+static const Level CPU_EASY = { 12, 95, 20, 82, 30, 20, 70, 60, 65, 11, 0, 0, 15, 14 }, CPU_HARD = { 8, 130, 60, 102, 60, 40, 0, 90, 85, 5, 45, 40, 50, 28 };
 // Christmas Park's LEVELS (reaction, speed in hundredths of a pixel; lob: how often it smashes a high ball, %; miss_from, perfect_return, perfect_return_close, smash_save, perfect_serve_return, perfect_spin_return),
 // its serves (58 frames on Easy, 44 and spin 45% on Hard: here ok and strong on the serve bar) and its attacks (46 frames on Easy, 34 on Hard: here a power
-// shot with this much of the meter)
+// shot with this much of the meter; attack: its attack_below, 14 and 28: a ball of yours easier than this (a plain return it needn't run far for) it attacks).
+// 0155: until version 27 it attacked only lobs, so against people it never won a point by itself: an honest person bot (pongcpu.sh, Christmas Park's test
+// bots as the model) won every match against every level, also Hard. Attacking easy balls is Christmas Park's own rule; only against a person (vs_cpu 0):
+// CPU against CPU is as before
 // Not in Christmas Park (its CPU only ever plays you): when a CPU plays a CPU, after TIRED_FROM hits in a rally every ball is a bit harder for it (+6 a hit: 10 hits
 // are like a power shot). Two CPUs would rally for minutes: here the plain returns speed up and go wide too (HEAT, WIDE), but this CPU walks as fast as a person.
 // Against a person (0152, fixer) it plays exactly its level for the first TIRED_PERSON hits of a rally (Adam: Easy never weaker than Christmas Park's Easy, Hard
 // never stronger than its Hard), and tires only in a longer rally: without that a CPU that never misses a plain ball made matches of 6 minutes (pongcpu.sh).
 // A very large TIRED_PERSON makes it exactly Christmas Park's CPU at any length
 #define TIRED_PERSON 16
+
+// 0155 fixer: the CPU attacks a person's easy balls only while it isn't ahead (level or behind: ATTACK_LEAD 1), and never at deuce (4-4 and after:
+// there it only pushes the ball back, so the end of a close match is the person's to win, and every match ends; attacking at deuce made matches of a
+// very weak player last 13 minutes, some never ended). A person who leads always meets the CPU's attacks; one who falls behind gets easy balls back
+#define ATTACK_LEAD 1
 #define TIRED_FROM 4
 static const int8_t CPU_STEP[5] = { 0, 1, 1, 2, 4 }; // form -2 .. +2: quarters of the way from Easy to Hard. Weak CPUs (0129): most are near Easy, only form +2 (1 in 9) is Hard
 static int luck(uint32_t seed, int a, int b, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
@@ -1192,7 +1200,7 @@ static int cpu_plan(const Table *g, const Level *L, uint32_t ball, int s, int32_
     else if (perfect && plan == PLAN_ERROR) plan = luck(ball, 22, 22, 100) < L->perfect_back + (dist < PX(18) ? L->close_back : 0) ? PLAN_NORMAL : PLAN_ERROR;
     else if (hard && plan == PLAN_ERROR && luck(ball, 23, 23, 100) < L->smash_save) plan = PLAN_NORMAL;
     if (plan == PLAN_NORMAL && g->power == POWER_LOB && !hard && g->shot != SHOT_SERVE && luck(ball, 24, 24, 100) < L->lob) plan = PLAN_ATTACK; // a high, slow ball: smash it
-    (void)s;
+    else if (plan == PLAN_NORMAL && !hard && g->shot != SHOT_SERVE && difficulty < L->attack && !vs_cpu && !deuce(g) && g->score[s] - g->score[!s] < ATTACK_LEAD) plan = PLAN_ATTACK; // an easy ball from a person: attack it (0155)
     return plan;
 }
 static int cpu_table(const Table *g, const Match *m, int p, int held, int vs_cpu) { // held: what it held the frame before (m->held[p], or Table.bot for someone who left). vs_cpu: a CPU plays the other side

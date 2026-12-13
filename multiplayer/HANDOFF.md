@@ -155,9 +155,37 @@ Rollback copies and replays the game, so any slip makes the Miyoos disagree:
 
 Adam is new to networking, so use plain words. You can't see the Miyoo's screen: after each change, say exactly what to try and what should happen. Both Miyoos must stay identical, and Onion must keep working the way it does now. Keep bot tests short: Adam playtests.
 
+## State on 2026-12-13 (next version, Ping Pong's CPUs against people, 0155)
+
+Built overnight on `adam/pingpong-cpu-people` after v2.6.0, decision [0155](../docs/decisions/0155-ping-pong-cpus-against-people.md) (all Claude's calls). `PARK_VERSION` is **28** on this branch: the CPU plays differently, so version 27 Miyoos refuse these rooms (the server takes its version from `room.h`: press the server button's **on** again before copying). No state, packet or saved file changed. **Other branches built the same night (Volleyball 0154, save upgrades 0156) may also change the rules: when they are merged, raise the version once, in one place, to one number above what main has then**, so two different rule sets never share a number.
+
+**What changed:**
+- **Person bots that play like people** (`pongcpu.c`, `PEOPLE`): very weak, beginner, normal, good and expert, modeled on Christmas Park's test bots. They react after a few frames (new each ball; very weak 25-35, beginner 15-22, normal 12-16, good 9-12, expert 7-9), guess the landing spot wrongly at first, walk there, hold A or B for a power shot on some balls (very weak never), let go a few frames off, the better ones aim away from the CPU, look away now and then, and serve a few px off the line. Their buttons reach the game `LAG` frames late (default 2) and the game judges them by what they saw (`m->lag`). SKILL 3 is Christmas Park's weak bot with its exact numbers, to compare. The old bot (the how-to's player seeing everything 24 frames late, never a power shot) is gone: its 9% for a beginner against Easy came from the bot.
+- **The CPU attacks easy balls against a person** (`Level.attack`, Easy 14, Hard 28: single-player's `attack_below`; `cpu_plan()` in `games/pingpong.c`): a ball whose difficulty is under it gets a power shot (never PERFECT), as in Christmas Park. Before, it only attacked lobs, so it never won a point by itself, and the Easy CPU was weaker than single-player Easy.
+- **But only while it isn't ahead, and never at deuce** (`ATTACK_LEAD` 1; deuce is 4-4 and after). Without this, a very weak player (a small kid who only pushes the ball back) lost every match to every CPU but Easy, and attacking at deuce made close matches last 13 minutes (some never ended). A person who leads always meets the attacks; one who falls behind gets easy balls back.
+- Against a CPU (`Match.cpus`), a person who left (`!m->here`), or after the boss let CPUs finish (`P->finish`): no easy-ball attacks (by_cpu() says a CPU plays the other side), exactly as before; it switches at that moment, the same on every Miyoo. A CPU serving for an idle person (`IDLE_SERVE`) changes nothing here: that is only during the serve, and the attack is chosen in the rally. Form spread (`CPU_STEP`) and `TIRED_PERSON` unchanged.
+
+**Tools:** `./pongcpu.sh table [GAMES]` prints the person-bot table and CPU against CPU (exits 1 if any match never ends); `./pongcpu.sh 0 FORM GAMES SKILL` one line with misses by kind of ball; `LAG=n`; `PP=path` another `pingpong.c` (it needs the park's headers one folder up: put it in `build/x/games/` with links to `*.h`). Christmas Park's own bots: `cd gba && ./build.sh dev -u "-DSB_TEST_GAME=1 -DSBT_PONG_BOT=1 -DSBT_PONG_BOT_LEVEL=0 -DSBT_PONG_BOT_MATCHES=40"`, then `~/toolchains/bin/gbaharness christmas_park_dev.gba <script with "waitlog PPBOT done 6000000"> <out>` (Medium takes very long with the weak bot), and `./build.sh dev` afterwards.
+
+**Measured** (`pongcpu.sh table 200`, matches won / points won by the person; button delay 2 frames; match and rally: the normal bot):
+
+| CPU form | very weak | beginner | normal | good | expert | match | rally |
+|---|---|---|---|---|---|---|---|
+| -2 (Easy) | 100% / 68% | 100% / 91% | 100% / 95% | 100% / 98% | 100% / 100% | 101 s | 14.0 hits |
+| -1 | 98% / 60% | 100% / 78% | 100% / 86% | 100% / 96% | 100% / 100% | 113 s | 14.3 hits |
+| 0 | 96% / 60% | 100% / 75% | 100% / 86% | 100% / 96% | 100% / 100% | 112 s | 14.1 hits |
+| +1 | 98% / 59% | 100% / 70% | 100% / 80% | 100% / 91% | 100% / 99% | 120 s | 14.3 hits |
+| +2 (Hard) | 91% / 58% | 96% / 61% | 100% / 74% | 100% / 88% | 100% / 97% | 149 s | 16.9 hits |
+
+Version 27 for comparison: every bot won 100% of matches and 91-100% of points (the very weak one 96-100%). The builder's first try (attacks always, no lead rule) took the very weak bot to 0% of matches against forms -1 to +2 and the beginner to 26% against Hard. With a 6-frame button delay (`LAG=6`) the table is nearly the same (very weak 92-100% of matches, beginner 90% against Hard); with 0 frames too. A very weak player's match lasts about 4 minutes (2.5 in version 27).
+
+Single-player for comparison (Christmas Park's bots, 40 matches): weak bot beats Easy 40 of 40 (200-7) and Hard 0 of 40 (4-200); average and human-like bots win all 40 on both. Christmas Park's weak bot here: Easy 100% / 90% (so Easy is at least as strong as single-player Easy, 0152), form 0 100% / 76%, Hard 100% / 66% (much weaker than single-player Hard, on purpose: the chill rule). CPU against CPU is unchanged: 182-206 s a match, 15.5-18.2 hits a rally, every match ends.
+
+**Checks:** `check.sh pingpong` (`pong_attack()`: attacks against a person, never against a CPU or after the person left; every match ends) and every other game's check pass; `ROUNDS=400 check.sh net`; `check.sh hotspot`; `screens.sh`; `build.sh` with no warnings; `multiplayer/server/test.sh`.
+
 ## State on 2026-12-13 (version 28, Volleyball on slow links, 0154)
 
-Built overnight for Adam (East Coast) and Charly (California) on the Server in Virginia. Not committed: on branch worktree `gb-volley-slow-links`, waiting for Adam. `PARK_VERSION` is **28** (`room.h`): the rules for a late button changed, so version 27 Miyoos refuse version 28 rooms, and the Server needs the server button's **on** again to host 28. Main and the Miyoos stay version 27 (v2.6.0) for the playtest.
+Built overnight for Adam (East Coast) and Charly (California) on the Server in Virginia. Merged and released in v2.7.0 (2026-12-13), with 0155 and 0156. `PARK_VERSION` is **28** (`room.h`): the rules for a late button changed, so version 27 Miyoos refuse version 28 rooms, and the Server needs the server button's **on** again to host 28. Main and the Miyoos stay version 27 (v2.6.0) for the playtest.
 
 **The link:** `lagstudy.sh` case `A` (Adam 10 ms + up to 4 to the server, Charly 35 + up to 12): the in-game delay is 4.9 frames on the Server (`AS2`) and on Direct (`AD2`), so Volleyball plays at `m->lag` 5. Before, with 5 frames the beginner bots got 20 to 27% of the points (48, 40, 39% with no delay) and the normal ones 30 to 55% (77, 75, 72%).
 
@@ -296,7 +324,7 @@ Part of draft PR #198, decision [0152](../docs/decisions/0152-feedback-v26.md) (
 
 **Tools:**
 - `./pongstudy.sh` (`pongstudy.c`, built with `-DPONG_STUDY`, `pp_probe()` in `games/pingpong.c`): plays two Miyoos over simulated links and prints the delay, guessed frames, ball and paddle jumps a minute (game and drawn), "looked like a miss" and drawn-behind frames. `NETC=path` swaps in another `net.c`, `STUDY_SECONDS`, `STUDY_ONLY`.
-- `./pongcpu.sh A B [GAMES] [SKILL]` (`pongcpu.c`): CPU of form A against form B, or a person bot (`demo_table` seeing 24, 18 or 12 frames late: beginner, normal, good). `PP=path` compares another `pingpong.c`.
+- `./pongcpu.sh A B [GAMES] [SKILL]` (`pongcpu.c`): CPU of form A against form B, or a person bot (very weak, beginner, normal, good, expert; since 0155 bots that play like people, see that section). `PP=path` compares another `pingpong.c`.
 
 **Measured: the connection** (`pongstudy.sh`, 300 s x 4 seeds each; "drawn" is what the screen shows after smoothing):
 
