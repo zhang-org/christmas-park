@@ -338,6 +338,22 @@ printf '{"vol": 5, "wifi" : 0, "x": "wifi"}\r\n' > "$work/sd/oneline.json"; nets
 printf '{"vol": 5, "wifi" : 1, "x": "wifi"}\r\n' > "$work/oneline-want"
 check "other spacing and Windows line ends: only the number changes" 'cmp -s "$work/sd/oneline.json" "$work/oneline-want"'
 
+echo "== 21. A list from a newer game (decision 0156): left alone, and Onion's file too"
+onion "Older Home" "older pass 1"; nets_merge
+printf '%s\np%s\n' "$(hexof "Kept Net")" "$(hexof "kept pass 1")" > "$work/want"; nets_add "$work/want" 7000; nets_merge
+cp "$NETS/networks" "$work/list-before"; cp "$CONF" "$work/conf-before"
+check "no version file: version 1, this layout" '! nets_newer && [ ! -e "$NETS/version" ]'
+echo 2 > "$NETS/version"
+check "version 2 is newer" 'nets_newer'
+printf '%s\np%s\n' "$(hexof "New Net")" "$(hexof "new pass 1")" > "$work/want"; nets_add "$work/want" 7100; nets_learn "$(hexof "Kept Net")" 1 99999; nets_forget "$(hexof "Kept Net")"; nets_merge
+check "the newer list isn't written" 'cmp -s "$NETS/networks" "$work/list-before" && ! ls "$NETS" | grep -q "networks.new"'
+check "Onion's file isn't rewritten from it" 'cmp -s "$CONF" "$work/conf-before"'
+check "what it remembers can still be read" '[ "$(nets_secret "$(hexof "Kept Net")")" = "p$(hexof "kept pass 1")" ]'
+echo 1 > "$NETS/version"
+nets_add "$work/want" 7100
+check "version 1 written out: changes again" 'listed "New Net"'
+rm -f "$NETS/version"
+
 echo "== 20. wifi.sh connect and restore on a made-up Miyoo: Onion's setting changes only after a join that worked"
 mk() { mkdir -p "$(dirname "$1")"; cat > "$1"; chmod +x "$1"; }
 fake_miyoo() { # $1: ok or fail. A Miyoo on its hotspot (block 0), with Wi-Fi off in Onion

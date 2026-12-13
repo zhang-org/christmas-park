@@ -1,0 +1,17 @@
+1 30 3 0 -1 Stop the Clock
+1 40 3 0 1 Stop the Clock
+win 1 7 Ping Pong
+best 1 5 3 0 1 Ping Pong
+best 4 9 1023 0 2 Ping Pong
+mine 1 1 40 Stop the Clock
+mine 1 4 99 Stop the Clock
+win 0 2 Reindeer Relay
+win 3 1 Reindeer Relay
+best 1 1490 3 0 0 Reindeer Relay
+best 1 1622 3 0 1 Reindeer Relay
+best 7 733 15 12 3 Reindeer Relay
+3 412 1023 0 1 Avalanche Run
+win 4 3 Gift Vault
+best 0 3 1 0 1 Gift Vault
+party 2 4
+party 7 1

@@ -42,3 +42,8 @@
 
 # the Wi-Fi networks a Miyoo remembers, with their passwords (decision 0151): a gift card starts with none
 (^|/)christmas_park_wifi(/|$)
+
+# Multi-player's saves on a Miyoo (decisions 0153, 0156): who you are and this Miyoo's own id (who.txt), records and high
+# scores (who.txt.scores), sound settings (who.txt.settings), and their backups and half-written copies. A setup folder
+# copied from a played Miyoo must never hand its person, id or records to a gift card or to an update
+^ChristmasPark/who\.txt(\..*)?$

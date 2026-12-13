@@ -136,6 +136,28 @@ void ui_scores(int game, int list, int tick);  // a top 5. list: 0 to SCORE_LIST
 int scores_party(const Room *r, int me);        // on Party Mode's podium, once: counts the winner's Party win (Team Party: everyone on the winning team, not CPUs). Returns how many they have now
                                                // (Team Party: this Miyoo's person, if on the winning team, else the team's first person), 0: none counted
 int team_party(const Room *r);                 // 1: a Team Party is on (0142)
+// Save files carry a version and are upgraded when the game opens (decisions 0153, 0156). The version is a line "version N"
+// (the scores and settings: the first line; who.txt: the last, as older games read its first two numbers). None: version 1.
+// Every change to a save's layout adds a step here and a fixture test in test.c (saves_test). See HANDOFF.md "Saves".
+#define SCORES_VERSION 2   // 2 (0156): Reindeer Relay's old bests (legs added up) are retired: kept in the file, not in the lists
+#define SETTINGS_VERSION 1
+#define WHO_VERSION 1
+#define RELAY_RETIRED "Reindeer Relay (legs added up)" // the name the retired lines carry: any game keeps them like a game that left
+// The scores' version also as a line older games keep (0156 fixer): "win 0 2 (save version)" looks to v2.6.0 and older like the
+// wins of a game that left, so they write it back (kept[]) while they drop "version 2". A card that goes back to v2.6.0 and
+// comes again is still version 2, and its Relay bests (real fastest legs, written by v2.6.0) aren't retired a second time
+#define SAVE_KEEP "(save version)"
+typedef void (*save_step)(int from, const char *line, FILE *out); // one line of a version `from` file -> its lines in version from + 1.
+// line NULL: the end of the file, to add lines
+int save_version(const char *path);            // 0: no file. A file without a version line (or SAVE_KEEP line): 1
+// Brings the file up to `newest`, one step at a time: each time the old file is kept as path.v<N>.bak, the new one is written
+// as path.up and renamed (a power cut leaves the old file or the new one, never half of one). at_end: the version line goes last.
+// Returns 0 (no file), newest, a bigger number (a newer game's file: left alone), or a smaller one (a step failed: the file
+// is as it was, nothing lost; don't write it this time).
+int save_upgrade(const char *path, int newest, int at_end, save_step step);
+int save_finish(FILE *f, const char *part, const char *path); // flush, sync, close, rename part over path. 1: done
+int scores_writable(void);                     // 0: the scores file is from a newer game, or its upgrade failed: it is left alone
+int scores_unsaved(void);                      // 1: a record or win since the game opened couldn't be written (shown on the results and the records page)
 #define BESTS 128 // with a game for ui_scores() and scores_best(): its personal bests (GameDef.best), not the endless top 5
 enum { REC_ENDLESS, REC_WINS, REC_BESTS, REC_TABS }; // the records page's tabs
 int record_count(int tab);                     // the records page: every endless game, every game you can win (and Party Mode first), or every game with bests

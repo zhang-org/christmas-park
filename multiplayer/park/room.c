@@ -1,4 +1,5 @@
 #include "room.h"
+#include <unistd.h> // fsync: a save is on the card before it is renamed (0156)
 _Static_assert(offsetof(Room, m) + sizeof(Match) == offsetof(Room, state), "no padding between the Match and the game's state: the whole Room is hashed and compared");
 
 #define DEF(x) extern const GameDef x;
@@ -1017,7 +1018,7 @@ static struct Score { int points, crew, bots, me; } scores[32][SCORE_LISTS][5], 
 static int won[32][10], party_won[10]; // how often each character won, in games this Miyoo was in, and Party Mode
 static int run_best[32][SCORE_LISTS][10];  // endless: each character's own best run in each list, also when it isn't in the top 5 (0140)
 static char scores_path[300];
-static char kept[4096]; // lines of games that aren't in the list any more (decision 0129): written back unchanged, in case they return
+static char kept[16384]; // lines of games that aren't in the list any more (decision 0129), and retired ones (0156): written back unchanged, in case they return
 static int32_t scored, crowned; // the last game that was added, and the last Party Mode whose winner was counted
 static int fresh = -1, fresh_best = -1, scored_me = -1, win_now, party_now, party_chr; // the endless run's place in its list, this Miyoo's person's place in the bests, their seat, the win they just got (how many now), the Party win
 // party_chr: whose Party win party_now is
@@ -1034,7 +1035,106 @@ static int place_in(struct Score *top, struct Score s, int low) { // low: smalle
 }
 static int place_score(int g, int list, struct Score s) { return place_in(scores[g][list], s, 0); }
 static int game_by(const char *name) { int g = 0; while (g < game_count && strcmp(games[g]->name, name)) g++; return g < 32 ? g : game_count; }
-// The file: lines of "list points crew bots me name of the game" (endless; before version 9 without me) and "win character times name of the game".
+// ---- Save files with a version, upgraded when the game opens (decisions 0153, 0156). See room.h
+static int keep_line(const char *line, int *n) { // "win 0 2 (save version)": the version, as a line older games keep (room.h SAVE_KEEP)
+    char tag[24];
+    return sscanf(line, "win 0 %d %23[^\r\n]", n, tag) == 2 && !strcmp(tag, SAVE_KEEP);
+}
+static int version_line(const char *line, int *n) { return sscanf(line, "version %d", n) == 1 || keep_line(line, n); }
+int save_version(const char *path) {
+    char line[1024];
+    int v = 1, n;
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    while (fgets(line, sizeof line, f)) if (version_line(line, &n) && n > 0) { v = n; break; }
+    fclose(f);
+    return v;
+}
+static int same_bytes(const char *a, const char *b) { // two files with the same bytes
+    char x[4096], y[4096];
+    size_t n, m;
+    int same = 1;
+    FILE *f = fopen(a, "rb"), *g = fopen(b, "rb");
+    if (!f || !g) same = 0;
+    while (same && ((n = fread(x, 1, sizeof x, f)) | (m = fread(y, 1, sizeof y, g)))) same = n == m && !memcmp(x, y, n);
+    if (f) fclose(f);
+    if (g) fclose(g);
+    return same;
+}
+int save_finish(FILE *f, const char *part, const char *path) {
+    int ok = !fflush(f) && !ferror(f);
+    if (ok) fsync(fileno(f)); // on the card before the rename
+    if (fclose(f) || !ok || rename(part, path)) { remove(part); return 0; }
+    return 1;
+}
+static int save_copy(const char *from, const char *to) { // a whole copy, as to.new then renamed
+    char part[340], buf[4096];
+    size_t n;
+    FILE *in = fopen(from, "rb"), *out;
+    if (!in) return 0;
+    snprintf(part, sizeof part, "%s.new", to);
+    if (!(out = fopen(part, "wb"))) { fclose(in); return 0; }
+    int ok = 1;
+    while ((n = fread(buf, 1, sizeof buf, in))) ok &= fwrite(buf, 1, n, out) == n;
+    ok &= !ferror(in);
+    fclose(in);
+    if (!ok) { fclose(out); remove(part); return 0; }
+    return save_finish(out, part, to);
+}
+int save_upgrade(const char *path, int newest, int at_end, save_step step) {
+    int v = save_version(path);
+    while (v && v < newest) {
+        char bak[340], part[340], line[1024];
+        FILE *t;
+        int have = 0; // a backup with exactly these bytes already: no second copy (fixer: so a card can't run out of backup names)
+        snprintf(bak, sizeof bak, "%s.v%d.bak", path, v); // never over an older backup: a card that went back to an old game and came again keeps both
+        for (int k = 2; k < 1000 && (t = fopen(bak, "r")) && !(have = same_bytes(bak, path)); k++) { fclose(t); snprintf(bak, sizeof bak, "%s.v%d.%d.bak", path, v, k); }
+        if (have) fclose(t);
+        else if ((t = fopen(bak, "r"))) { fclose(t); return v; }
+        else if (!save_copy(path, bak)) return v;
+        snprintf(part, sizeof part, "%s.up", path);
+        FILE *in = fopen(path, "r"), *out = in ? fopen(part, "w") : NULL;
+        if (!out) { if (in) fclose(in); return v; }
+        if (!at_end) fprintf(out, "version %d\n", v + 1);
+        while (fgets(line, sizeof line - 1, in)) {
+            int n, len = strlen(line);
+            if (version_line(line, &n)) continue;
+            if (len && line[len - 1] != '\n' && feof(in)) strcpy(line + len, "\n"); // a last line without one: the next line (the version) can't join it
+            if (step) step(v, line, out); else fputs(line, out);
+        }
+        if (step) step(v, NULL, out);
+        if (at_end) fprintf(out, "version %d\n", v + 1);
+        int ok = !ferror(in);
+        fclose(in);
+        if (!ok) { fclose(out); remove(part); return v; }
+        if (!save_finish(out, part, path)) return v;
+        v++;
+    }
+    return v;
+}
+// The scores' steps. 1 -> 2 (0156): Reindeer Relay's bests were all of a person's legs added up before version 27, their fastest
+// leg since. A sum can't be split into legs and the file doesn't say which kind a line is, so every Relay best of a version 1 file
+// is retired: renamed RELAY_RETIRED, which every game keeps in the file like a game that left (kept[]) but never shows or ranks.
+// The lists start again with real fastest legs. Nothing else changes
+static int kept_has(const char *one) { // one whole line, "\n" included, is in kept[] already
+    for (const char *q = kept; (q = strstr(q, one)); q++) if (q == kept || q[-1] == '\n') return 1;
+    return 0;
+}
+static void scores_step(int from, const char *line, FILE *out) {
+    int l, p, c, b, me;
+    char name[48];
+    if (!line) { fprintf(out, "win 0 %d " SAVE_KEEP "\n", from + 1); return; } // the end: the version again, as a line older games keep
+    if (from == 1 && sscanf(line, "best %d %d %d %d %d %47[^\r\n]", &l, &p, &c, &b, &me, name) == 6 && !strcmp(name, "Reindeer Relay")) {
+        fprintf(out, "best %d %d %d %d %d %s\n", l, p, c, b, me, RELAY_RETIRED);
+        return;
+    }
+    fputs(line, out); // save_upgrade has given a last line its "\n"
+}
+static int scores_frozen, unsaved; // frozen: a newer game's file, its upgrade failed, or more kept lines than fit: read, never written.
+// unsaved: something to save since the game opened that wasn't written
+int scores_writable(void) { return !scores_frozen; }
+int scores_unsaved(void) { return unsaved; }
+// The file: "version 2" first (0156; none: version 1), then lines of "list points crew bots me name of the game" (endless; before version 9 without me) and "win character times name of the game".
 // Since 0140 also "best list points crew bots me name" (personal bests), "mine list character points name" (an endless best) and "party character times".
 // Older versions skip the new lines
 void scores_load(const char *path) {
@@ -1043,6 +1143,8 @@ void scores_load(const char *path) {
     struct Score s;
     snprintf(scores_path, sizeof scores_path, "%s", path);
     memset(scores, 0, sizeof scores); memset(bests, 0, sizeof bests); memset(won, 0, sizeof won); memset(party_won, 0, sizeof party_won); memset(run_best, 0, sizeof run_best); kept[0] = 0;
+    int v = save_upgrade(path, SCORES_VERSION, 0, scores_step);
+    scores_frozen = v && v != SCORES_VERSION; unsaved = 0;
     FILE *f = fopen(path, "r");
     while (f && fgets(line, sizeof line, f)) {
         s.me = -1;
@@ -1052,8 +1154,17 @@ void scores_load(const char *path) {
         else if (sscanf(line, "mine %d %d %d %39[^\r\n]", &list, &c, &n, name) == 4) kind = 3;
         else if (sscanf(line, "%d %d %d %d %d %39[^\r\n]", &list, &s.points, &s.crew, &s.bots, &s.me, name) == 6 || sscanf(line, "%d %d %d %d %39[^\r\n]", &list, &s.points, &s.crew, &s.bots, name) == 5) kind = 0;
         else continue;
+        if (kind == 1 && !strcmp(name, SAVE_KEEP)) continue; // the version: scores_save writes it again
         int g = game_by(name);
-        if (g >= game_count) { if (strlen(kept) + strlen(line) + 2 < sizeof kept) { strcat(kept, line); if (kept[strlen(kept) - 1] != '\n') strcat(kept, "\n"); } continue; }
+        if (g >= game_count) { // a game that left, or a retired line: written back as it is. Once (an older game may have doubled it)
+            char one[104];
+            int len = strlen(line);
+            snprintf(one, sizeof one, "%s%s", line, len && line[len - 1] == '\n' ? "" : "\n");
+            if (kept_has(one)) continue;
+            if (strlen(kept) + strlen(one) + 1 < sizeof kept) strcat(kept, one);
+            else scores_frozen = 1; // more than fits: never write the file without them (fixer); the records page says it isn't saving
+            continue;
+        }
         if (kind == 1) { if (list >= 0 && list < 10 && n > 0) won[g][list] = n; continue; }
         if (list < 0 || list >= SCORE_LISTS) continue;
         if (kind == 2) place_in(bests[g][list], s, best_is_low(games[g]));
@@ -1065,9 +1176,11 @@ void scores_load(const char *path) {
 static void scores_save(void) { // to a new file, then renamed, so a power cut never leaves half a file
     char part[310];
     if (!*scores_path) return;
+    if (scores_frozen) { unsaved = 1; return; }
     snprintf(part, sizeof part, "%s.new", scores_path);
     FILE *f = fopen(part, "w");
-    if (!f) return;
+    if (!f) { unsaved = 1; return; } // a full or locked card: the results and the records page say so
+    fprintf(f, "version %d\n", SCORES_VERSION);
     for (int g = 0; g < game_count && g < 32; g++) {
         for (int l = 0; l < SCORE_LISTS; l++) for (int i = 0; i < 5; i++) {
             const struct Score *s = &scores[g][l][i];
@@ -1082,8 +1195,8 @@ static void scores_save(void) { // to a new file, then renamed, so a power cut n
     }
     for (int c = 0; c < 10; c++) if (party_won[c]) fprintf(f, "party %d %d\n", c, party_won[c]);
     fputs(kept, f);
-    int ok = !fflush(f) && !ferror(f);
-    if (!fclose(f) && ok) rename(part, scores_path);
+    fprintf(f, "win 0 %d " SAVE_KEEP "\n", SCORES_VERSION); // the version again, as a line v2.6.0 and older keep (room.h)
+    if (!save_finish(f, part, scores_path)) unsaved = 1;
 }
 int scores_add(const Room *r, int me) { // after a game, once: an endless run, this Miyoo's person's best (0140) and the wins. Returns an endless run's new place in this Miyoo's top 5, or -1
     const GameDef *d = games[r->game];
@@ -1254,7 +1367,8 @@ void ui_records(int tab, int at, int me_chr, int tick) {
     }
     if (top) ui_arrow(234, 24, 1, 0xFFFF);
     if (top + 5 < n) ui_arrow(234, 158, 0, 0xFFFF);
-    ui_hint(tab == REC_WINS || !n ? "B: Back  L/R: Tabs" : "A: Top 5  B: Back  L/R: Tabs");
+    if (unsaved || scores_frozen) ui_hint("Records can't be saved now!  B: Back"); // 0156 fixer: a full or locked card, or a newer game's file
+    else ui_hint(tab == REC_WINS || !n ? "B: Back  L/R: Tabs" : "A: Top 5  B: Back  L/R: Tabs");
 }
 
 static const uint16_t tab_color[TABS] = { RGB(96, 72, 160), RGB(208, 48, 56), RGB(48, 88, 200), GREEN_TAG, RGB(200, 112, 0) };
@@ -1909,6 +2023,7 @@ static int mine_now(const Room *r, int me) { return me >= 0 && me == scored_me &
 static int new_best(const Room *r, int me) { return mine_now(r, me) && fresh_best == 0; }
 static void win_line(const Room *r, int me, Lines *l) { // "Adam's 5th win!"
     char t[64];
+    if (mine_now(r, me) && unsaved) add_line(l, "Records couldn't be saved!"); // 0156 fixer: never a silent loss
     if (!mine_now(r, me) || !win_now) return;
     snprintf(t, sizeof t, "%s's %d%s win!", names[r->m.who[me]], win_now, nth(win_now)); add_line(l, t);
 }
@@ -1974,6 +2089,7 @@ static void draw_run(const Room *r, int me) { // after an endless run: the score
     if (at < 0 && best > r->m.points) { score_text(t, sizeof t, "Good try! Your best: ", best, r->game); if (text_width(t) > 228) score_text(t, sizeof t, "Your best: ", best, r->game); } // missed the top 5
     else snprintf(t, sizeof t, "%s", at == 0 ? "New record!" : at > 0 ? "In the top 5!" : best ? "Good try! Your best yet!" : "Good try! Once more?");
     add_line(&l, t);
+    if (known && unsaved) add_line(&l, "Records couldn't be saved!");
     if (fun_text(r, t, sizeof t)) add_line(&l, t);
     text(120, 49, l.t[r->timer / 180 % l.n], WHITE); // the fun line takes turns with it
     snprintf(t, sizeof t, "Top 5: %s", list_name(list));

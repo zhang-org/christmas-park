@@ -164,6 +164,7 @@ $i = $launch.IndexOf("`n") + 1
 $first = 'sh /mnt/SDCARD/.tmp_update/startup/christmas_park_title.sh "$1"' + "`n"
 if ($Multiplayer) { # the Single-player / Multi-player screen comes first; it answers whether to go on with the GBA game. The last line: Settings > Multi-player in the GBA game (0125)
   if (-not (Test-Path -LiteralPath (Join-Path $Multiplayer 'park_libretro.so')) -or -not (Test-Path -LiteralPath (Join-Path $Multiplayer 'park.sh'))) { Die "'$Multiplayer' is not the multiplayer build (multiplayer/park/build.sh makes it)." }
+  if (Get-ChildItem -LiteralPath $Multiplayer -File | Where-Object { $_.Name -match '^who\.txt' }) { Die "'$Multiplayer' has a Miyoo's saves in it (who.txt): use the build folder (multiplayer/park/build.sh makes it), never a Miyoo's ChristmasPark folder." }
   Add-Dir 'ChristmasPark'
   foreach ($f in Get-ChildItem -LiteralPath $Multiplayer -File) { Add-Bytes "ChristmasPark/$($f.Name)" ([System.IO.File]::ReadAllBytes($f.FullName)) }
   $first += 'sh /mnt/SDCARD/ChristmasPark/park.sh "$1" || exit 0' + "`n"

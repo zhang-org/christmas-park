@@ -58,6 +58,16 @@ Endless only:
 
 The inspiration is Pico Park and Mario Party. Borrow mechanics only: levels, art and music must be ours (CLAUDE.md, section 6).
 
+## Saves: every layout change needs an upgrade step and a fixture test
+
+Decisions [0153](../docs/decisions/0153-save-upgrades.md) and [0156](../docs/decisions/0156-save-upgrades-built.md) (its table lists every file a Miyoo saves and its version). Updates must never lose anyone's records, settings, who they are or remembered Wi-Fi:
+- Every save says its version (`who.txt`: a last line `version N`; `who.txt.scores` and `who.txt.settings`: a first line; the Wi-Fi list: the file `christmas_park_wifi/version`). None: version 1. The numbers are `SCORES_VERSION`, `SETTINGS_VERSION`, `WHO_VERSION` in `room.h` and `NETS_VERSION` in `nets.sh`.
+- **Changing what a save's lines mean or how they look** (also a change of meaning with the same layout, like Relay's bests in version 27) raises its version, adds a step (for the scores: `scores_step()` in `room.c`, which `save_upgrade()` runs line by line), adds a folder `park/fixtures/saves/v<N>/` with files as the old game wrote them, and a check in `saves_test()` (`test.c`) that nothing is lost. `check.sh saves` runs it. A change without them doesn't merge.
+- Never edit the old fixture folders. Never write a save in place: write `.new` (or `.up`), then `save_finish()` (flush, sync, rename).
+- A file from a newer game is read but never written (`scores_writable()`, `who_frozen`, `set_frozen`, `nets_newer`). When records can't be written (that, a full or locked card, or more kept lines than `kept[]` holds), `scores_unsaved()` makes the results say "Records couldn't be saved!" and the Records page hint "Records can't be saved now!": never a silent loss.
+- The scores' version is written twice: `version N` first and `win 0 N (save version)` last (`SAVE_KEEP`). v2.6.0 and older drop the first but keep the second like a game that left, so a card that goes back to an older game and forward again is not upgraded (and its Relay bests not retired) a second time. Every future scores step must write it too (`save_upgrade` calls the step with `line == NULL` at the end).
+- Updates never carry or replace saves: `tools/miyoo/card-leave-out.txt` leaves them out of cards, `build.sh` never puts one in the build, `device/deploy.sh` and `make-card` refuse a folder with a `who.txt`.
+
 ## Rules every game must follow
 
 Rollback copies and replays the game, so any slip makes the Miyoos disagree:
@@ -81,7 +91,7 @@ Rollback copies and replays the game, so any slip makes the Miyoos disagree:
 - **One button scheme** on every screen (0129): A OK/choose, B back, START the menu (pause or leave), SELECT music on/off, L/R tabs, Y records or a top 5, X the filter (the game list's people), d-pad move. A, B and the d-pad (`held & 63`) reach the room; in a game L, R, X and Y do too (`BTN_L`, `BTN_R`, version 13, 0130; `BTN_X = 256`, `BTN_Y = 512`, version 14, 0132; all of them `GAME_KEYS = 1023`), while in menus L and R stay tabs, X the filter and Y records. After a pause L, R, X and Y are muted like A and B until pressed again. On a how-to page a line starting "X: " or "Y: " gets a button picture, and the little Miyoo shows X and Y while the demo presses them. START becomes `BTN_PAUSE` (1024)/`BTN_GO` (2048; since version 26 the room only takes them from the boss, 0150; `BTN_TAB` 2048 and `BTN_WISH` 3072 too; Row.in is 16 bits, those codes are never a game's button); core keys are `KEY_X = BTN_X`, `KEY_Y = BTN_Y`, `KEY_START` 1024, `KEY_SELECT` 2048, the others stay in `core.c`. START on the how-to pages opens the START menu too; only the host's held A skips a how-to. The key table is in `retro_run()`.
 - **Bottom hint line:** always in the order A, B, X, Y, L/R, START, SELECT, with the same words ("B: Back", "Y: Top 5", "Y: Records", "X: People", "L/R: Tabs", "START: Menu", "B: Who you are"). A hint must be at most 236 pixels: `screens.sh` prints a warning otherwise. When it doesn't fit, leave out L/R (the tab bar shows L and R) or SELECT (Settings says it).
 - **SELECT** toggles the music anywhere (`music_key()` in `core.c`) and shows a "♪ On/Off" tag in the bottom right for 75 frames (`music_note()`; `}` is the font's note). Nothing else may use SELECT.
-- **Settings** (`draw_settings()`, `settings_keys()` in `core.c`): music on/off, sound effects on/off, music and sound volume (1 to 5, 5 = as loud as before), and "Change who you are". It opens from the 4th card on the Multi-player screen (`SETTINGS`) and from "Settings" in the START menu (`leaving == 5`). It only changes this Miyoo's mixing in `play_sound()`, never the room, so rollback is untouched. In a room, "Change who you are" sends `CMD_WHO` (with `net_ask`), so it only works in the lobby (otherwise grey: "In the lobby"); opening Settings from the START menu keeps the shared pause as it is. Saved as `who.txt.settings` next to `who.txt` and `who.txt.scores` (lines of "name number", written to `.new` and renamed).
+- **Settings** (`draw_settings()`, `settings_keys()` in `core.c`): music on/off, sound effects on/off, music and sound volume (1 to 5, 5 = as loud as before), and "Change who you are". It opens from the 4th card on the Multi-player screen (`SETTINGS`) and from "Settings" in the START menu (`leaving == 5`). It only changes this Miyoo's mixing in `play_sound()`, never the room, so rollback is untouched. In a room, "Change who you are" sends `CMD_WHO` (with `net_ask`), so it only works in the lobby (otherwise grey: "In the lobby"); opening Settings from the START menu keeps the shared pause as it is. Saved as `who.txt.settings` next to `who.txt` and `who.txt.scores` (lines of "name number", written to `.new` and renamed; since 0156 a first line `version 1`).
 - Going forward starts on the first item; B goes one step back, onto the item you came from. On "Who are you?" in a room, B opens the START menu.
 - Holding the D-pad repeats in the menus and the game list in a room (after 24 frames, then every 8), never in a game.
 - A press left over from the screen before must not do anything: see `since < 20` in `core.c`, and `readable()` in `room.c` for results and the podium.
@@ -144,6 +154,18 @@ Rollback copies and replays the game, so any slip makes the Miyoos disagree:
 ## Working with Adam
 
 Adam is new to networking, so use plain words. You can't see the Miyoo's screen: after each change, say exactly what to try and what should happen. Both Miyoos must stay identical, and Onion must keep working the way it does now. Keep bot tests short: Adam playtests.
+
+## State on 2026-12-12 (save upgrades, still version 27)
+
+Branch `adam/save-upgrades`, decision [0156](../docs/decisions/0156-save-upgrades-built.md) (builds 0153; Claude's calls marked for Adam). Only files on each Miyoo changed, not the room or the packets: `PARK_VERSION` stays 27 and these Miyoos play with v2.6.0 ones.
+- `room.c`: `save_version()`, `save_upgrade()` (one step at a time, `.v<N>.bak` first, never over an older backup: `.v<N>.2.bak` then; new file as `.up`, `fsync`, rename), `save_finish()`. `scores_load()` upgrades first; `scores_save()` writes `version 2` first and never writes a newer game's file, or one whose upgrade failed (`scores_frozen`). `kept[]` grew from 4 to 16 kB (it now also holds retired lines).
+- **Scores 1 -> 2 (`scores_step()`):** every `best ... Reindeer Relay` line of a version 1 file becomes `best ... Reindeer Relay (legs added up)` (`RELAY_RETIRED`): kept in the file by every game like a game that left, never shown or ranked. The lists start again with real fastest legs. Nothing else changes. Why: a sum of legs can't be split and v2.6.0 already mixes both kinds in the same lines (0156).
+- `core.c`: who.txt is written `character`, `id`, `version 1` (the version last, so older games still read it), whole and renamed (it used to be written in place); settings get `version 1` first. Both are read but never written when they come from a newer game (`who_frozen`, `set_frozen`).
+- `nets.sh`: `NETS_VERSION=1`, `nets_newer()`; `nets_save` and `nets_merge` leave a newer game's list and Onion's file alone.
+- `card-leave-out.txt` leaves `ChristmasPark/who.txt*` out (before, a setup folder copied from a played Miyoo would have given every card made from it that Miyoo's person, id and records). `make-card.sh`/`.ps1` and `device/deploy.sh` refuse a folder with a who.txt.
+- Fixer (0156 "Fixer"): the `SAVE_KEEP` line above; kept lines written once (`kept_has()`); too many kept lines freeze the file instead of dropping some; `scores_unsaved()` on the results and Records page; `save_upgrade()` gives a last line without `\n` one before the version line; a backup with the same bytes is used again (no `.v1.3.bak` of the same file; up to 999 names).
+- Tests: `check.sh saves` (`saves_test()` in `test.c` with `fixtures/saves/v1/`, `savecheck.c` which includes `core.c` and opens the fixtures the way the game does, and the card/deploy checks); `nets-test.sh` section 21.
+- The GBA game's save already had versions and converter steps (0066, save version 8): not changed.
 
 ## State on 2026-12-12 (version 27, the connection for every game)
 
@@ -215,7 +237,7 @@ The review of PR #198 found 15 things; what was fixed and what was decided is in
 
 The bot never makes a power shot, which is how a person wins points against this CPU, so real people do better. Without any tiring against people (Christmas Park exactly) the normal bot won 50% against Easy in 372 s matches, so `TIRED_PERSON` is the knob if Adam's playtest says it is too hard or too long.
 
-**Decided, not changed** (see 0152): a picker who drops for 2 s still loses the cabinet (to a watcher if there is one), as in version 26; Reindeer Relay's old saved bests (several legs added up) stay in the lists; the server's doubled delay applies to every game until the "connection for every game" step measures them; Volleyball's long points (17-22 s) and the lag on the 2nd touch wait for Adam's playtest.
+**Decided, not changed** (see 0152): a picker who drops for 2 s still loses the cabinet (to a watcher if there is one), as in version 26; Reindeer Relay's old saved bests (several legs added up) stay in the lists (changed after: 0156 retires them); the server's doubled delay applies to every game until the "connection for every game" step measures them; Volleyball's long points (17-22 s) and the lag on the 2nd touch wait for Adam's playtest.
 
 **Checks:** see the end of 0152's "Fixer" calls.
 

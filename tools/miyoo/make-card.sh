@@ -25,7 +25,8 @@ while [ $# -gt 0 ]; do
     --keep-gbc) KEEPGBC=1; shift ;;
     --check)    CHECK=1; shift ;;
     --multiplayer) [ $# -ge 2 ] || die "--multiplayer needs a folder"; MULTI="$2"; shift 2
-                [ -f "$MULTI/park_libretro.so" ] && [ -f "$MULTI/park.sh" ] || die "'$MULTI' is not the multiplayer build (multiplayer/park/build.sh makes it)." ;;
+                [ -f "$MULTI/park_libretro.so" ] && [ -f "$MULTI/park.sh" ] || die "'$MULTI' is not the multiplayer build (multiplayer/park/build.sh makes it)."
+                [ -z "$(ls "$MULTI" | grep -i '^who\.txt')" ] || die "'$MULTI' has a Miyoo's saves in it (who.txt): use the build folder (multiplayer/park/build.sh makes it), never a Miyoo's ChristmasPark folder." ;;
     -h|--help)  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*)         die "unknown option: $1 (try --help)" ;;
     *)          if [ -z "$SRC" ]; then SRC="$1"; elif [ -z "$DST" ]; then DST="$1"; else die "too many names: '$1' (put names with spaces in quotes)"; fi; shift ;;
