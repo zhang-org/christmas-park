@@ -6,7 +6,7 @@ For Adam and Charly. Bots found what was broken or unfair; only you can tell if 
 
 1. **Nearby** (both in one room): one opens a room, the other joins. Nothing needs Wi-Fi.
 2. **Direct** (each at home; called "Far away" before version 25): both Miyoos on Wi-Fi first (Settings, then Wi-Fi, in Multi-player; or Onion's Settings). Whoever opens the room picks Direct and reads out the code.
-3. **Park server** (each at home, only when the server is on): like Direct, but the room is on our server. See "New in version 25".
+3. **Server** (each at home, only when the server is on; called "Park server" before version 27): like Direct, but the room is on our server. See "New in version 25".
 4. Back on the park map, press A at the game cabinet and play **Party Mode** with 3 games.
 5. Press START in a room, and leave. Then join again.
 6. Short press on POWER in a room: tell Claude what happens. It probably ends the room.
@@ -54,13 +54,72 @@ Decision 0151. The Miyoo remembers every Wi-Fi it was on, and joins whichever is
 5. **Out of reach:** a remembered one far away shows grey "Not here", and A does nothing.
 6. **Forget:** Y on a remembered network, then "Yes, forget it". It moves down to "Other networks" (or goes, if it isn't nearby). Y on the one it is on says "You're on it. Join another first". A on it does nothing (no buzz).
 7. **In a room:** START, Settings: the Wi-Fi line is grey ("Not in a room").
-8. **Rooms still work:** Nearby, Home Wi-Fi and Direct, right after using the Wi-Fi screen.
+8. **Rooms still work:** Nearby, LAN (Home Wi-Fi before version 27) and Direct, right after using the Wi-Fi screen.
 9. **SSH with the screen open:** keep an SSH window to the Miyoo open, open the Wi-Fi screen and leave it for 2 or 3 minutes. Does SSH stay smooth? (It scans every 20 s while on a Wi-Fi.)
 10. **For Claude, over SSH:** run `sh /mnt/SDCARD/ChristmasPark/wifi.sh selftest`. The numbers before and inside the brackets should be the same. It changes nothing. Until it does, Wi-Fi names with letters like é are skipped, not saved.
 11. Tell Claude whether the list fills in while the Miyoo is on a Wi-Fi (the chip sometimes refuses to scan then), and how long a wrong password takes.
 12. **Other... (a hidden Wi-Fi):** at the very bottom of the list is "Other...". If your phone's hotspot can be hidden (iPhone: no; some Android phones and most home routers: yes), hide it, or use any hidden network you have. Press A on "Other...", type the name exactly (capitals too), OK, then the password, OK (for a network with no password, just press OK with nothing typed). Does it say "Joined!" and show it under "My networks"? Close Christmas Park and open it again: is it still remembered? Then type the name wrong on purpose: after a while it should say "It didn't answer. Check the name, or go closer to it." and "Still on" your hotspot; A shows the name as you typed it, to fix.
 13. **Wi-Fi stays on:** on a Miyoo with Wi-Fi off in Onion's settings, open Multi-player, Settings, Wi-Fi, and join a network (that turns the Wi-Fi chip on for the screen). Close Christmas Park: Onion's menu should now show Wi-Fi on, and it should still be on after you turn the Miyoo off and on again. Also check: change the volume a few times in Onion's menu afterwards, then look again (Onion's button helper keeps its own copy of the settings; tell Claude if Wi-Fi went off). Just opening the Wi-Fi screen, or a failed join, must leave Onion's setting as it was.
 14. **For Claude, over SSH, after 13:** `grep wifi /mnt/SDCARD/system.json /mnt/SDCARD/.tmp_update/config/system/*.json` should show `1` in both, and `ls /mnt/SDCARD/Saves/CurrentProfile/christmas_park_wifi/` should show the two `onion-...json.bak` backups.
+
+## New in version 27: starting, the cabinet, and small games
+
+Decision 0152. Version 26 Miyoos can't join version 27 rooms. Two Miyoos are enough for most of it; the cabinet hand-off is best with three.
+1. **Hold A to start:** pick a game. On its how-to the boss's bottom line says "Hold A: Start!". Hold A (a bar fills): the 3-2-1 starts, even though the other one never pressed anything. Nobody gets a CPU: everyone plays.
+2. **Everyone ready still starts it:** both press A through the how-to's pages. When both are ready it starts at once, no holding needed. The one who isn't the boss sees "Charly starts the game  B: Not ready" while they wait.
+3. **The boss's START menu on the how-to:** it says "Start the game" (it asks "Start the game now?"). Yes: the 3-2-1 starts, again with no CPUs.
+4. **The boss walks off:** the boss leaves their Miyoo on the how-to for 30 seconds. The other one's bottom line says "Hold A to start": holding A starts the game for everyone.
+5. **A CPU only on a break:** in a game, START > "Take a break: a CPU plays". A CPU plays for you. Nobody else ever gets a CPU unless they chose it.
+6. **Cabinet hand-off:** Adam picks at the cabinet. Charly walks up and presses A on it too (he watches over Adam's shoulder). Adam presses B and walks away: Charly's own picture is now on the cabinet, his line says "You pick the game now!", and he is the boss. Adam walks back and presses A: he watches now, Charly keeps picking. If Charly had walked away first, the cabinet is just free.
+7. **Party Mode's Setup:** at the cabinet, pick Party Mode. The 4th button says "Setup" and its hint "A: Setup: 5 games, no teams". A on it opens "Party Mode setup" with the number of games and the teams.
+8. **A break on the park map:** take a break while someone is on the map. You sit on a bench with a small puff of snow that goes away in half a second (before, a grey cloud stayed). With all 3 benches taken, the next one sits on the snow where they stood.
+9. **Who stands in front:** crowd round the cabinet with a few people and CPUs. Whoever stands lower on the screen is always drawn in front, also next to the tree.
+10. **New names:** "Join a room" has the tabs Nearby, **LAN** (was Home Wi-Fi), Direct, **Server** (was Park server). Each still works. Messages say "The server is off", not "The Park server is off".
+11. **Tug of War:** one round. Whoever pulls the bow to their side wins; there are no round dots.
+12. **Snowball Dodge's blizzard:** the snow walls come in threes, then a short pause. Roll (B) just before each wall reaches you: the roll is always back in time for the next one.
+13. **Reindeer Relay with uneven teams:** 1 against 3 (CPUs or people). On the results the one alone is listed three times, once per leg, in the order they ran, each with that leg's time.
+14. **Stop the Clock's CPUs:** play 3 rounds with CPUs. Every CPU presses every round, mostly a little early; now and then one goes over. Nobody should be left with "over" for all three rounds.
+15. **Stop the Clock's times:** at the end of round 3 your bottom line shows your three rounds, like "Yours: 0.40  Over  0.12". With 6 or more people the results say "3 pts, 0.52 s": the time only counts rounds you stopped in time. Equal points: who stopped more rounds in time is ahead.
+
+## New in version 27: Ping Pong
+
+Decision 0152. Two Miyoos; the server ones need the server on.
+1. **No 3-2-1 before picking:** start Ping Pong with 2 people and some CPUs on teams. "Pick who you play" comes straight up, with no big 3-2-1 and no "GO!". "Table 4: get ready!" before the first serve is still there.
+2. **CPUs like the single-player game:** play the CPUs a few times. The weakest is as good as single-player Easy, the best as single-player Hard, never better. A CPU that misses now stands just too far away on its own side; it doesn't run the wrong way any more. Rallies between two CPUs are longer (about 15 to 18 hits) but they get tired and miss after a while.
+3. **Server feels like Direct:** play a match on Server, then one on Direct. The Server one should feel almost the same: the other player and the ball shouldn't jump, and "it looked like they missed, then they hit it" should be gone. The ball may feel a hair later after you hit than on Direct on a slow connection; say if it does.
+4. **Holding for a power shot:** hold A (or B) while the ball comes to you, and let go a little late. The ball stays at your paddle while you hold, then flies; it never goes past you and comes back.
+5. **Hotspot:** the same on a phone hotspot (Direct or Server). The other player walks smoothly; the ball doesn't jump.
+
+## New in version 27: Snow Volleyball
+
+Decision 0152: Volleyball is rebuilt to feel like Beach Volley Folly. One Miyoo with CPUs is enough for 1 to 6; two Miyoos for the rest.
+1. **Hitting:** run onto the pink ring where the ball comes down and press A as it reaches you. You swing at once, with a sound, even if you miss. Press too early and the swing is over before the ball gets there; press again a moment later (a press just after a swing isn't lost: it swings as soon as it can). Does any A ever feel dead? Does standing on the ring feel like enough?
+2. **Who plays it:** anyone on your side can hit the ball, except whoever hit it last (their ring turns grey). A small star shows who is nearest; it's only a hint. 3 v 3, everyone mashing A: nobody hits it twice in a row or while it's still going up.
+3. **Where it goes:** your 1st hit goes up to the friend nearest you, about a second in the air. The 2nd hit is a high set by the net. The 3rd goes over; hold a direction to pick where.
+4. **Spiking:** when your side has hit it once or twice and it comes down by the net, press B to jump, then A in the air. A crosshair appears on the other court; slide it with the D-pad while you're in the air. The spike goes right to it, faster than anyone can run. Jump so you hit it at the top of your jump: "Smash!", a little faster. A jump on the 1st hit is just a pass ("No spike on the 1st hit"). If you hit it last, a jump shows no crosshair: a friend has to play it.
+5. **Fooling the CPUs:** aim at one spot, then slide the crosshair somewhere else just before you hit. The CPUs run to where the crosshair was a moment ago, so a late switch should often win the point. Is the crosshair too fast or too slow?
+6. **Blocking:** when someone on the other side jumps to spike, jump by the net in front of them. If the ball hits your hands it drops back on their side ("Block!") or pops up on yours for a free hit. CPUs block only now and then.
+7. **Serving:** tap A for a plain serve to where the D-pad points. Or hold A: a meter fills; let go in the red box for a "Power serve!". Hold too long: "Too slow! Try again" (no point lost).
+8. **Returning spikes:** let a CPU spike at you (only now and then, on their 3rd hit). You should get some but not all.
+9. **1 v 1:** you may hit it twice in a row when you're alone (pass, set, spike all yourself).
+10. **The how-to:** its pages show a rally, a power serve and a Smash within a few seconds each.
+11. **Nobody serves:** when it's your serve, put the Miyoo down for 20 s. A CPU serves for you ("A CPU serves for you"). Press any button on your next serve: it's yours again.
+12. **On the Server or a hotspot:** your buttons arrive a little late there. Does hitting still feel on time? Say if passes or spikes feel harder than on one Miyoo.
+
+## New in version 27: the connection in every game
+
+Decision 0152 ("Connection" at its end). Two Miyoos; four for the last one.
+1. **Nothing jumps:** play a fast game (Snow Fort, Snowball Dodge, Cookie Grab) on Direct, then on Server, then on LAN. The other people and the snowballs shouldn't jump or snap back any more.
+2. **Your own buttons:** in those games your own snowman now moves about one frame later than before (Server a little more, LAN from almost nothing to about one frame). The Server stays a bit slower than Direct on your own buttons (about 66-83 ms against 50-59 ms): it fixed the jumps, not that. Does it feel slow or sticky anywhere? Say where.
+3. **Ping Pong is as before:** on Direct your paddle should feel exactly like in the last version; on the Server a hair later at most. Listen to the other player's paddle: a few times a minute its sound can come a moment (33 ms) late. If you hear that, say so: Claude can trade it for 17 ms more on your own paddle.
+4. **Four people:** on the Server with four, a fast game should look calm. On Direct with three or four it still jumps between two guests, about as much as before (that way isn't covered: it would cost much more delay). For three or more in different houses, use the Server. Say if Direct with four bothers you.
+5. **Six people on the Server:** with six or more, everyone's own buttons now wait the most (100 ms, like on a hotspot) even on good Wi-Fi, so the others don't jump. Play a fast game with six: does your own snowman feel too slow?
+
+## New in version 27: fixes after the review
+
+1. **Ping Pong CPUs against you:** play 1 v 1 against a CPU a few times. In a normal rally it should play exactly like the single-player CPU of the same level (Easy to Hard). Only a very long rally (more than 16 hits) makes it start to miss. Is it too hard, or are matches too long? Say which.
+2. **A slow ball on your own Miyoo (Ping Pong, Nearby or LAN):** hold A for a power shot and wait too long, so the ball passes you. You see it go past at once (before, it stopped at your paddle for a moment). On the Server, or for the other player, it can still wait a moment at the paddle.
+3. **Bad hotspot, results page:** on a phone hotspot that keeps stopping, the boss taps A and B on the results ("Play again?" and back) many times. Every tap should count, the screen never jumps to the next how-to by itself, and the boss stays the boss as long as their taps come through.
 
 ## New in version 26: who pauses
 Decision 0150. Only the boss (whoever picked the game) pauses for everyone now. Best tried on one weak phone hotspot, like last time, and then far away.

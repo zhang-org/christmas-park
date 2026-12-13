@@ -339,7 +339,7 @@ static void away_shots(void) { // 0148: breaks, going on for someone who walked 
     net.status = NET_JOINING; net.later = 1; where = ROOM; hosting = 0; to.chr = CHARLY; shot(); net.later = 0;
     to_play(3, dodge, 60);
 }
-// 0148's games and looks: Ping Pong's watching and "CPUs finish", its pick screen's 3-2-1, Curling's order, the news in Volleyball and over the game menu, Brawl's how-to
+// 0148's games and looks: Ping Pong's watching and "CPUs finish", its pick screen (0152: no 3-2-1 before it), Curling's order, the news in Volleyball and over the game menu, Brawl's how-to
 typedef struct { int32_t stage, timer, tables, hold, holder, finish; int8_t table[MAXP], cur[MAXP], watch[MAXP]; } PongHead; // the start of games/pingpong.c's Pong
 typedef struct { int32_t phase, t, end, turn, turns, lead, thrower; } CurlHead;                                                 // ... and curling.c's Curl
 static void row_in(int frames, int p, int b) { for (int f = 0; f < frames; f++) { Row row = { .present = (1 << crowd) - 1 }; row.in[p] = b; room_step(r, &row); } }
@@ -349,7 +349,7 @@ static void looks_shots(void) {
     const PongHead *P = (const PongHead *)r->state;
     const CurlHead *C = (const CurlHead *)r->state;
     away = 0;
-    open_room(6, pong); play(1, BTN_A, 0); ready(); play(20, 0, 0); if (r->phase != COUNT) printf("looks: not in 3-2-1\n"); see(0); play(50, 0, 0); see(3); // the pick screen's 3, 2, 1
+    open_room(6, pong); play(1, BTN_A, 0); ready(); play(20, 0, 0); if (r->phase != PLAY || P->stage != 0) printf("looks: not on the pick screen\n"); see(0); play(50, 0, 0); see(3); // the pick screen at once: no 3-2-1 before it (0152)
     open_room(1, pong); add_cpus(1, 6); play(1, BTN_A, 0); ready(); // 3 v 3, a CPU plays for the boss until their match is over
     row_in(1, 0, CMD_BREAK); row_in(2, 0, 0);
     for (int f = 0; f < 60 * 60 * 20 && (r->phase != PLAY || P->stage != 2 || P->watch[0] < 0); f++) row_in(1, 0, 0);
@@ -369,6 +369,18 @@ static void looks_shots(void) {
     open_room(3, fort); r->news = 8; r->news_who = CHARLY; r->news_at = r->frame; see(0); r->picking = 1; see(0); r->picking = 0; ui_browse = fort; ui_browse_tab = TAB_ALL; see(1); ui_browse = -1; r->news = 0;
     // Brawl's how-to, the line with Up+B
     open_room(4, brawl); play(1, BTN_A, 0); r->seat[0].page = 1; for (int f = 0; f < 400; f++) { play(1, 0, 0); net.seat = 0; draw(); } see(0);
+}
+// 0152: Snow Volleyball rebuilt. Its how-to lines, the serve meter held by you and by the other team, a 3 v 3 rally of CPUs, and the results with the fun line
+static void volley_shots(void) {
+    printf("volley: from screen %d\n", count + 1);
+    int volley = named("Snow Volleyball");
+    open_room(2, volley); play(1, BTN_A, 0); play(30, 0, 0); see(0); r->seat[0].page = 1; // the controls page, then the demo's 3 lines (a new line every 180 frames)
+    for (int k = 0; k < 3; k++) { for (int f = 0; f < (k ? 180 : 120); f++) { play(1, 0, 0); net.seat = 0; draw(); } see(0); }
+    to_play(2, volley, 30); row_in(1, 0, 0); { Row row = { .present = 3, .in = { BTN_A, BTN_A } }; for (int f = 0; f < 22; f++) room_step(r, &row); } see(0); see(1); // both hold A: only the server's meter fills
+    open_room(1, volley); add_cpus(1, 6); play(1, BTN_A, 0); ready(); row_in(1, 0, CMD_BREAK); // 3 v 3, CPUs for everyone
+    for (int k = 0; k < 4; k++) { row_in(150 + 37 * k, 0, 0); see(0); }
+    while (r->phase != RESULT) row_in(1, 0, 0);
+    play(120, 0, 0); see(0);
 }
 // 0147: the Park server. Join's four tabs (Direct is Far away's new name), the fourth way to open a room, its messages, and a room on the server:
 // nobody is its host, everyone has "Leave the room", and the boss may remove whoever is in seat 0
@@ -424,9 +436,9 @@ static void server_shots(void) {
     join_tab = NEAR; room_count = 0; go(ROOMS); shot(); join_tab = LAN; go(ROOMS); room_count = 0; shot(); // what each tab is, in one line
     join_tab = FAR; go(CODE); strcpy(code, "4700"); cursor = 3; shot(); // Direct
     join_tab = SRV; go(CODE); srv_on = -1; srv_asking = 1; shot(); srv_asking = 0; srv_on = 1; shot(); srv_on = 0; shot(); srv_on = -2; shot(); srv_on = 1; // Park server: asking, on, off, couldn't ask
-    say(server_off, HOW); shot(); say(server_other, CODE); shot(); say("The Park server didn't let\nthis Miyoo in. Try again,\nor try Direct.", CODE); shot();
-    say("The Park server is busy.\nTry again in a minute,\nor try Direct.", HOW); shot(); say("The Park server doesn't answer.\nTry again, or try Direct.", CODE); shot();
-    say("Couldn't reach the Park server.\nCheck the Wi-Fi and try again.", CODE); shot();
+    say(server_off, HOW); shot(); say(server_other, CODE); shot(); say("The server didn't let\nthis Miyoo in. Try again,\nor try Direct.", CODE); shot();
+    say("The server is busy.\nTry again in a minute,\nor try Direct.", HOW); shot(); say("The server doesn't answer.\nTry again, or try Direct.", CODE); shot();
+    say("Couldn't reach the server.\nCheck the Wi-Fi and try again.", CODE); shot();
     opener = 1; mode = SRV; net.status = NET_JOINING; net.later = 0; go(LINKING); shot(); opener = 0; // "Opening your room..."
     // a room on the server: the code in the park, seat 0 is a guest like anyone
     away = 0; open_room(4, fort); r->server = 1; mode = SRV; strcpy(code, "4747"); net.bars = ~0u & ~3u; server_see(0); server_see(1);
@@ -452,6 +464,39 @@ static void nets_file(const char *const *lines_, int n) { // what wifi.sh nets w
     fclose(f);
 }
 static void step_file(const char *t) { FILE *f = fopen(run_file("wifi.step"), "w"); fputs(t, f); fclose(f); }
+static void feedback_shots(void) { // 0152: hold A to start, the cabinet's hand-off, Party Mode's Setup, a break without a cloud, the draw order, one round of Tug, every relay leg
+    printf("feedback: from screen %d\n", count + 1);
+    int fort = named("Snow Fort"), relay = named("Reindeer Relay"), tug = named("Tug of War");
+    // The how-to: the boss holds A (a bar), the others' A shows they're ready
+    open_room(3, fort); play(1, BTN_A, 0); play(40, 0, 0);
+    ui_hold = 0; see(0); ui_hold = 50; see(0); ui_hold = 0; // the boss: "A: Next  Hold A: Start!", the bar
+    one(1, BTN_A); one(1, BTN_A); play(10, 0, 0); see(1); see(2); // ready: "Ella starts the game"; not yet: "A: Next"
+    net.seat = 0; hosting = 1; menu(1, 0); asked = DO_GO; menu(4, 0); net.seat = 2; hosting = 0; menu(1, 0); // the boss's menu: "Start the game"; a guest's: "Take a break: a CPU plays"
+    r->idle = IDLE_BOSS + 10; r->idle_of = r->boss + 1; ui_hold = 40; see(2); ui_hold = 0; // the boss did nothing for 30 s: anyone may hold A to start
+    // The cabinet's hand-off: 0 picks, 1 watches; 0 closes it: 1 picks, with their face on the cabinet
+    crowd = 3; room_start(r, 7, fort); play(60, 0, 0); cab(); // 0 picks
+    r->walk[1] = (Walker){ .cx = 14, .cy = 17, .face = FACE_RIGHT }; one(1, BTN_A); ui_browse = 0; ui_browse_tab = TAB_ALL; see(1); ui_browse = -1; // watching
+    one(0, BTN_B); see(1); see(0); see(2); // "You pick the game now!", and the old picker and someone else see the cabinet with their face
+    if (r->picker != 2) printf("feedback: the watcher didn't get the cabinet\n");
+    // Party Mode's Setup
+    open_room(4, PARTY); r->focus = 3; see(0); one(0, BTN_A); see(0); see(1); r->picking = 0;
+    // A break: on a bench, no cloud over them; all three taken: on the snow
+    crowd = 5; room_start(r, 7, fort); play(60, 0, 0); for (int p = 1; p < 5; p++) { Row row = { .present = 31 }; row.in[p] = CMD_BREAK; for (int f = 0; f < 12; f++) room_step(r, &row); }
+    play(60, 0, 0); for (int p = 1; p < 5; p++) if (r->walk[p].puff > 0) printf("feedback: a puff stays over someone on a break\n");
+    for (int p = 1; p < 5; p++) if (r->walk[p].sit < 4) { Walker keep = r->walk[0]; r->walk[0] = (Walker){ .cx = r->walk[p].cx, .cy = r->walk[p].cy + 2, .face = FACE_UP }; see(0); r->walk[0] = keep; break; }
+    // The draw order: 10 round the cabinet (CPUs too), and two people next to each other by the tree, the nearer one in front
+    crowd = 4; room_start(r, 7, fort); add_cpus(4, 10); play(2, 0, 0); for (int p = 0; p < 10; p++) r->seat[p].shown = 0; play(60, 0, 0); see(0);
+    r->walk[2] = (Walker){ .cx = 13, .cy = 16, .face = FACE_DOWN }; r->walk[3] = (Walker){ .cx = 13, .cy = 17, .face = FACE_UP }; r->walk[4] = (Walker){ .cx = 17, .cy = 16, .face = FACE_DOWN }; r->walk[5] = (Walker){ .cx = 17, .cy = 17, .face = FACE_LEFT };
+    r->walk[0] = (Walker){ .cx = 15, .cy = 19, .face = FACE_UP }; see(0);
+    // Tug of War: one round
+    open_room(4, tug); play(1, BTN_A, 0); to_result(); play(120, 0, 0); see(0);
+    // Reindeer Relay, 1 against 3: the lone runner's three legs each on their own, in the order run
+    open_room(4, relay); r->team_mode = 2; r->focus = 0; play(1, BTN_A, 0);
+    for (int p = 0; p < 4; p++) r->seat[p].side = p != 0;
+    play(30, 0, 0); play(1, BTN_A, 0); play(5, 0, 0); ready();
+    for (int f = 0; f < 60 * 120 && r->phase != RESULT; f++) { Row row = { .present = 15 }; for (int p = 0; p < 4; p++) row.in[p] = (f + p) % 7 < 3 ? BTN_A : 0; room_step(r, &row); }
+    play(120, 0, 0); see(0); see(1);
+}
 static void wifi_shots(void) { // 0151: Settings > Wi-Fi, the keyboard, joining, a failure
     printf("wifi: from screen %d\n", count + 1);
     static const char *const many[] = { "-45 s c URHome", "-66 s k Grandma's House", "-999 - u Adam's iPhone", "-60 s - Neighbour's \"Net\"", "-80 o - Library Guest",
@@ -553,6 +598,6 @@ int main(int argc, char **argv) {
     for (int p = 0; p < 10; p++) r->seat[p].points = 3 + (p * 7) % 11;
     r->phase = PODIUM; r->timer = 400; see(8); see(0);
 done:
-    wifi_shots(); pingpong_shots(); audit2_shots(); park_shots(); away_shots(); extras_shots(); review_shots(); again_shots(); team_shots(); waiting(); wishes_shots(); looks_shots(); records_shots(); team_party_shots(); server_shots(); pause_shots(); // pingpong_shots, audit2_shots and looks_shots before records_shots: it dresses games (dressed[] holds 8)
+    wifi_shots(); pingpong_shots(); audit2_shots(); park_shots(); away_shots(); extras_shots(); review_shots(); again_shots(); team_shots(); waiting(); wishes_shots(); looks_shots(); records_shots(); team_party_shots(); server_shots(); pause_shots(); feedback_shots(); volley_shots(); // pingpong_shots, audit2_shots and looks_shots before records_shots: it dresses games (dressed[] holds 8)
     printf("%d screens\n", count);
 }

@@ -46,7 +46,7 @@ typedef struct {
     int order, mine;                    // host: what net_order() wants; the silence was our own connection's fault
     uint32_t out[16]; int outs;         // host: who was removed. They may come back, but not by themselves
     int host_lead, next_fix, stalled, resyncs, rollbacks, replayed, deepest, late, carried; // carried: host, requests that came too late and went into the next frame (0150)
-    struct Peer { int used, addr, chr, heard, frame, have, since, want_state, last_state, joined, slow, away, steady, doubt, knock, raw, raw_f, qn, q_f, q_last, q_at, q_screen, gap, chain, flip, copy_f, copying, pend_f[RAW]; uint32_t id; uint16_t age[32], trip[32], q[TAPS], q_was[TAPS], pend[RAW]; } peer[MAXP]; // host only, by seat.
+    struct Peer { int used, addr, chr, heard, frame, have, since, want_state, last_state, joined, slow, away, steady, doubt, knock, raw, raw_f, qn, q_f, q_last, q_at, q_screen, gap, chain, flip, copy_f, copying, relayed, pend_f[RAW]; uint32_t id; uint16_t age[32], trip[32], q[TAPS], q_was[TAPS], pend[RAW]; } peer[MAXP]; // host only, by seat.
                                         // raw, raw_f: their newest frame heard so far, late or not, and its buttons (0150: a request that comes too late is carried, see host_receive())
                                         // trip: how long our rows take to reach them and their answer to come back, for our own bars (0150).
                                         // q, qn: outside a running game, their buttons that came too late, in order (with the buttons before each), for the next frames that become certain (0150, unqueue()).
@@ -54,15 +54,15 @@ typedef struct {
                                         // q_f: their newest frame that went that way (its row never takes their buttons directly); q_last: the last one put in a row.
                                         // pend, pend_f: their frames as they came (by frame % RAW), for in_order(); gap: since when one is missing (clock + 1); since: see Up.since.
                                         // chain: the last row the packet before sent them; flip: when more rows wait than one packet holds, three packets of four go on from there (host_tick()). copy_f: the frame of the first copy sent them since they need one (copying:
-                                        // a copy is on its way, in_order() waits; State.taken tells them which of their frames we took)
+                                        // a copy is on its way, in_order() waits; State.taken tells them which of their frames we took). relayed: the clock of the last relay (server, 0152: send_rows())
     uint32_t hash[HISTORY];             // host: the state before each frame, to notice if someone's game differs
     int32_t screen[HISTORY]; uint16_t screen_map[HISTORY]; // host: the room's screen before each certain frame (run and phase), and who was on the park map: where a late tap was pressed (0150, in_order())
     int ask[ASKS], asks, ask_from, ask_for, ask_gap, ask_copy; // requests (net_ask) in order; the first frame the first went in; frames it has been sent (below 0: waited); frames of plain
                                         // buttons before the next; a copy of the whole game (STATE) came while it was on its way
     int ask_last, ask_last_f;           // the request before, and our last frame then: the same again waits until the room has seen it let go
     int since;                          // joiner: the frame of the last copy of the game we took: our own frames start there (0150)
-    int keys_was, keys_q[TAPS], keys_qn, keys_base, keys_screen; // joiner (0150): the buttons last frame; changes no frame took (it stood still or lost the room) outside a running game, sent in order when it goes on. keys_base: our buttons as the host has them when our frames start again (a copy).
-                                        // keys_screen: what we saw when the first of them waited: when the screen changed since, they are dropped (like Peer.q_screen)
+    int keys_was, keys_q[TAPS], keys_qn, keys_base, keys_screen, keys_certain; // joiner (0150): the buttons last frame; changes no frame took (it stood still or lost the room) outside a running game, sent in order when it goes on. keys_base: our buttons as the host has them when our frames start again (a copy).
+                                        // keys_screen: what we saw when the first of them waited, keys_certain: the certain game's screen then. When both changed since, they are dropped (like Peer.q_screen)
 } Net;
 
 void net_host(Net *n, SendTo send, void *ctx, int chr, int game, uint32_t seed);

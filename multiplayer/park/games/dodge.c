@@ -5,7 +5,9 @@
 // Now and then a heart lands on the ice: whoever is hurt and touches it first gets one more, up to 3.
 // People who stand in the same place slowly slide apart.
 // Every ball shows a red mark at the edge before it enters. Waves: aimed balls, rows with a gap, a spray from a corner,
-// big bouncing balls. At the end comes the blizzard, walls without a gap: nobody survives those for long.
+// big bouncing balls. At the end comes the blizzard, walls without a gap: only a roll gets you through one. They come in gusts of
+// GUST walls from one side, WALL_GAP frames apart, so a roll is always back before the next one reaches you (0152: they came every
+// second and the roll takes 1.5 s); between gusts a pause as long as a wall takes to cross, so the next side never comes sooner.
 // Without hearts you become a snowman: walk around the outside and throw slow balls. Hit someone and you are back in
 // with 1 heart. Not anymore in the blizzard, so the game always ends.
 // The arena uses the whole screen, whatever the number of people. Balls are slow and few at first, and the waves come gently (decision 0129).
@@ -22,6 +24,7 @@ enum { BALLS = 64, WAVE_BALLS = 54, PUFFS = 10, FX = 34 };  // effects: the puff
 enum { CX = 120, CY = 97, RING = 9 };           // middle of the arena; how far outside it the snowmen walk
 enum { WALK = 350, WALK_DIAG = 250, ROLL = 650, ROLL_DIAG = 460, ROLL_TIME = 22, ROLL_WAIT = 90, SAFE = 80, READY = 16, SOON = 8 };
 enum { BLIZZARD = 64 * 60, SHORT_BLIZZARD = 22 * 60, STORM_TIME = 16 * 60, SAME_MOMENT = 4, STILL_IN = 100000 };
+enum { GUST = 3, WALL_GAP = ROLL_WAIT + 26, WALL_SPEED = 520, WALL_WARN = 40 }; // the blizzard (0152): walls in a gust, frames between them (the roll is back after ROLL_WAIT), speed, warning
 enum { WINS = 2, WIN = 1000000, MAX_ROUNDS = 5, ROUND_END = 150 };  // short rounds: wins you need, what one counts in the score, the pause after a round
 enum { MAX_HEARTS = 3, FALL = 40, HEART_TIME = 360, GRAB = 6 }; // the heart on the ice: frames it falls, stays, and the time in which two people can both touch it
 enum { WAVE_TIME = 390, WARM = 45, CIRCLE = 15, BONUS = 3 }; // endless: frames with new snowballs in a wave, frames to get a snowman back, how near, waves until everyone gets a heart
@@ -171,13 +174,14 @@ static void next_wave(Dodge *g, Match *m) {
     int sec = rounds(m) ? clampi(g->t / 36 + g->round * 4, 0, 60) : g->t / 60, left = 0, speed = 230 + sec * 3;
     for (int p = 0; p < MAXP; p++) left += in(g, m, p);
     int few = (left + 2) / 3;
-    if (g->t >= g->blizzard) {
-        row(g, m, g->wave++ & 3, 0, 520, 40);
-        g->next = 60;
+    if (g->t >= g->blizzard) { // a wall from one side; the side changes after every gust, after a pause as long as a wall takes to cross (the next side's first wall never comes sooner)
+        int k = g->wave++, cross = 2 * (g->hw > g->hh ? g->hw : g->hh) * ONE / WALL_SPEED + 8;
+        row(g, m, k / GUST & 3, 0, WALL_SPEED, WALL_WARN);
+        g->next = k % GUST == GUST - 1 ? WALL_GAP + cross : WALL_GAP;
         return;
     }
     g->next = 190 - sec;
-    if (storm(g)) { g->next = g->blizzard - g->t; return; } // a breath before the blizzard
+    if (storm(g)) { g->next = g->blizzard - g->t; g->wave = 0; return; } // a breath before the blizzard
     int kind = sec < 7 ? 0 : g->wave++ % 6;
     if (kind == 1 || kind == 4) {
         int side = rnd(m, 4);
