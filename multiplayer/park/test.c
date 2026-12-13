@@ -3,6 +3,7 @@
 //   test lagtest              measures Far away with a connection of its own for each Miyoo, and with a server (decision 0147)
 //   test net                  up to 10 players over a simulated bad Wi-Fi: everyone must see exactly the same game. Also lost connections, pauses and the host's choices (decision 0127)
 #include <assert.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <math.h>
 #include "net.h"
@@ -1702,7 +1703,7 @@ static void records(void) { // the old file still loads, wins are counted right,
     r.cast = 7; // who played (0150: the places come from their scores)
     r.seat[0].helped = 1; scores_add(&r, 0); scores_add(&r, 0);
     char all[1000] = ""; f = fopen(path, "r"); all[fread(all, 1, 999, f)] = 0; fclose(f);
-    assert(strstr(all, "win 1 8 Ping Pong") && !strstr(all, "win 0") && strstr(all, "1 30 3 0 -1 Stop the Clock") && strstr(all, "1 40 3 0 1 Stop the Clock") && strstr(all, "3 412 1023 0 1 Avalanche Run\n") && strstr(all, "win 4 3 Gift Vault\n"));
+    assert(strstr(all, "win 1 8 Ping Pong") && !strstr(all, "win 0 1 Ping Pong") && strstr(all, "win 0 2 " SAVE_KEEP "\n") && strstr(all, "1 30 3 0 -1 Stop the Clock") && strstr(all, "1 40 3 0 1 Stop the Clock") && strstr(all, "3 412 1023 0 1 Avalanche Run\n") && strstr(all, "win 4 3 Gift Vault\n"));
     assert(strstr(all, "best 1 5 3 0 1 Ping Pong\n") && strstr(all, "best 4 9 1023 0 2 Ping Pong\n") && !strstr(all, "best 12") && strstr(all, "mine 1 1 40 Stop the Clock\n") && strstr(all, "mine 1 4 99 Stop the Clock\n")
            && strstr(all, "party 2 4\n") && strstr(all, "best 0 3 1 0 1 Gift Vault\n"));
     // fixer (0150): a game for two that one person quit (behind) gives the one who stayed no win; with 3, someone who left ahead still wins, as on the results
@@ -2751,6 +2752,132 @@ static void audit2_stories(void) {
 #ifdef LAG_STUDY
 #include "lagstudy.c" // lagstudy.sh: the connection study for every game (0152)
 #endif
+// ---- Saves (decisions 0153, 0156): version 1 files from fixtures/saves/v1 (as v2.6.0 and older wrote them) come out right.
+// check.sh saves. Every change to a save's layout adds a fixture folder and a check here
+static int file_text(const char *path, char *out, int size) { FILE *f = fopen(path, "rb"); if (!f) { out[0] = 0; return 0; } int n = (int)fread(out, 1, size - 1, f); out[n] = 0; fclose(f); return 1; }
+static int same_file(const char *a, const char *b) { static char x[20000], y[20000]; return file_text(a, x, sizeof x) && file_text(b, y, sizeof y) && !strcmp(x, y); }
+static void put_file(const char *path, const char *text) { FILE *f = fopen(path, "w"); fputs(text, f); fclose(f); }
+static int exists(const char *path) { FILE *f = fopen(path, "r"); if (f) fclose(f); return f != NULL; }
+static int game_named(const char *name) { for (int g = 0; g < game_count; g++) if (!strcmp(games[g]->name, name)) return g; printf("no game %s in this build\n", name); exit(1); }
+static void copy_file(const char *from, const char *to) { static char t[20000]; assert(file_text(from, t, sizeof t)); put_file(to, t); }
+static int lines_of(const char *text, const char *line) { int n = 0; size_t k = strlen(line); for (const char *p = text; (p = strstr(p, line)); p += k) n += p == text || p[-1] == '\n'; return n; } // whole lines that start with it
+static void step_test(int from, const char *line, FILE *out) { (void)from; if (line) fputs(line, out); } // a made-up next version: the same lines
+static void saves_test(const char *fixtures) {
+    char from[300], path[300], bak[300], text[20000], old[20000];
+    int relay = game_named("Reindeer Relay"), pong = game_named("Ping Pong"), clock_ = game_named("Stop the Clock");
+    mkdir("build/saves/t", 0777);
+    // 1. the scores: version 1 -> 2 (0156)
+    snprintf(from, sizeof from, "%s/who.txt.scores", fixtures); snprintf(path, sizeof path, "build/saves/t/who.txt.scores"); snprintf(bak, sizeof bak, "%s.v1.bak", path);
+    copy_file(from, path); file_text(from, old, sizeof old);
+    assert(save_version(path) == 1 && save_version("build/saves/t/none") == 0);
+    scores_load(path);
+    file_text(path, text, sizeof text);
+    assert(save_version(path) == SCORES_VERSION && !strncmp(text, "version 2\n", 10) && lines_of(text, "version") == 1 && lines_of(text, "win 0 2 " SAVE_KEEP "\n") == 1);
+    assert(same_file(bak, from)); // the old file, exactly as it was
+    assert(!exists("build/saves/t/who.txt.scores.up") && !exists("build/saves/t/who.txt.scores.v1.bak.new"));
+    int checked = 0;
+    for (char *l = strtok(old, "\n"); l; l = strtok(NULL, "\n"), checked++) { // every line is still there: the same, or a Relay best retired with the same numbers
+        char want[200];
+        int n = (int)strlen(l) - (int)strlen("Reindeer Relay");
+        if (!strncmp(l, "best ", 5) && n > 0 && !strcmp(l + n, "Reindeer Relay")) snprintf(want, sizeof want, "%.*s%s\n", n, l, RELAY_RETIRED);
+        else snprintf(want, sizeof want, "%s\n", l);
+        if (!strstr(text, want)) { printf("lost in the upgrade: %s", want); exit(1); }
+    }
+    assert(lines_of(text, "best ") == 6 && strstr(text, "best 1 1490 3 0 0 " RELAY_RETIRED "\n") && strstr(text, "best 7 733 15 12 3 " RELAY_RETIRED "\n"));
+    assert(strstr(text, "win 0 2 Reindeer Relay\n") && strstr(text, "win 3 1 Reindeer Relay\n")); // Relay's wins stay as they were
+    assert(!scores_best(relay | BESTS, -1, NULL)); // no added-up legs in the lists
+    assert(scores_best(pong | BESTS, -1, NULL) == 9 && scores_best(pong | BESTS, 1, NULL) == 5 && scores_best(clock_, -1, NULL) == 40 && scores_writable());
+    int retired = 0; for (const char *q = text; (q = strstr(q, RELAY_RETIRED)); q++) retired++;
+    assert(retired == 3);
+    printf("  ok: scores version 1 -> 2: nothing lost (%d lines), Relay's %d added-up bests retired, the old file in .v1.bak\n", checked, retired);
+    // a new Relay best after the upgrade goes in the list, and the retired ones stay in the file
+    static Room r;
+    room_start(&r, 5, relay); r.run = 501; r.size = 2;
+    for (int p = 0; p < 2; p++) { r.m.here[p] = 1; r.m.who[p] = p; r.m.own[p] = 600 + p; r.seat[p].place = p; r.m.score[p] = 2 - p; }
+    r.cast = 3; r.crew = 3;
+    scores_add(&r, 0);
+    file_text(path, text, sizeof text);
+    assert(scores_best(relay | BESTS, -1, NULL) == 600 && lines_of(text, "version") == 1 && strstr(text, "best 1 600 3 0 0 Reindeer Relay\n") && strstr(text, "best 1 1622 3 0 1 " RELAY_RETIRED "\n") && strstr(text, "party 7 1\n") && strstr(text, "3 412 1023 0 1 Avalanche Run\n"));
+    copy_file(path, "build/saves/t/snap");
+    scores_load(path); assert(same_file(path, "build/saves/t/snap") && !exists("build/saves/t/who.txt.scores.v2.bak")); // opened again: version 2 already, nothing changes
+    printf("  ok: after the upgrade a new Relay best (%d frames) is in the list, the retired ones stay in the file, opening again changes nothing\n", scores_best(relay | BESTS, -1, NULL));
+    // 2. a backup is never overwritten: a card that went back to an older game (it writes version 1 again) and then came to this one
+    put_file(path, "version 1\nbest 2 999 3 0 1 Reindeer Relay\n");
+    char first_bak[20000]; file_text(bak, first_bak, sizeof first_bak);
+    scores_load(path);
+    file_text(bak, text, sizeof text); assert(!strcmp(text, first_bak)); // the first backup as it was
+    file_text("build/saves/t/who.txt.scores.v1.2.bak", text, sizeof text); assert(!strcmp(text, "version 1\nbest 2 999 3 0 1 Reindeer Relay\n"));
+    printf("  ok: a second upgrade keeps the first backup and writes .v1.2.bak\n");
+    // 2b (fixer). Back to v2.6.0 and forward again: v2.6.0 drops "version 2" but keeps "win 0 2 (save version)" like a game
+    // that left, and writes its kept lines (retired ones too) after its own. Its Relay bests are real fastest legs: they stay
+    put_file(path, "best 1 1490 3 0 0 " RELAY_RETIRED "\nbest 2 590 7 0 1 Reindeer Relay\nbest 1 9 3 0 1 Ping Pong\nwin 0 2 " SAVE_KEEP "\nbest 1 1490 3 0 0 " RELAY_RETIRED "\n");
+    copy_file(path, "build/saves/t/snap");
+    assert(save_version(path) == 2);
+    scores_load(path);
+    assert(same_file(path, "build/saves/t/snap") && !exists("build/saves/t/who.txt.scores.v1.3.bak") && scores_best(relay | BESTS, -1, NULL) == 590 && scores_writable());
+    room_start(&r, 5, pong); r.run = 503; r.size = 2;
+    for (int p = 0; p < 2; p++) { r.m.here[p] = 1; r.m.who[p] = p; r.m.score[p] = 11 - 11 * p; r.seat[p].place = p; }
+    r.cast = 3; r.crew = 3; scores_add(&r, 0);
+    file_text(path, text, sizeof text);
+    assert(lines_of(text, "best 1 1490 3 0 0 " RELAY_RETIRED "\n") == 1 && lines_of(text, "win 0 2 " SAVE_KEEP "\n") == 1 && strstr(text, "best 2 590 7 0 1 Reindeer Relay\n") && !strncmp(text, "version 2\n", 10) && !scores_unsaved());
+    printf("  ok: a card that went back to v2.6.0 stays version 2: its Relay bests stay, no new backup, a doubled kept line is written once\n");
+    // 2c (fixer). A backup with the same bytes is used again, not copied a second time
+    put_file(path, "version 1\nbest 2 999 3 0 1 Reindeer Relay\n"); // the same as .v1.2.bak
+    scores_load(path); assert(save_version(path) == 2 && !exists("build/saves/t/who.txt.scores.v1.3.bak"));
+    printf("  ok: the same old file again uses its backup (no .v1.3.bak), so a card can't run out of backup names\n");
+    // 3. a newer game's file: left alone, the game still runs
+    put_file(path, "version 9\nbest 1 5 3 0 1 Ping Pong\nsomething new 1 2 3\n"); copy_file(path, "build/saves/t/snap");
+    scores_load(path);
+    assert(!scores_writable() && scores_best(pong | BESTS, -1, NULL) == 5); // read as well as this game can
+    room_start(&r, 5, relay); r.run = 502; r.size = 2;
+    for (int p = 0; p < 2; p++) { r.m.here[p] = 1; r.m.who[p] = p; r.m.own[p] = 500; r.seat[p].place = p; }
+    r.cast = 3; r.crew = 3; scores_add(&r, 0);
+    assert(same_file(path, "build/saves/t/snap") && !exists("build/saves/t/who.txt.scores.v9.bak") && scores_unsaved());
+    put_file(path, "best 1 5 3 0 1 Ping Pong\nwin 0 9 " SAVE_KEEP "\n"); // a newer game's file after v2.6.0 dropped its "version 9"
+    scores_load(path); assert(!scores_writable() && save_version(path) == 9 && !scores_unsaved());
+    printf("  ok: a newer game's scores (version 9, also only in its kept line) are read, never written, and the results say so\n");
+    // 3b (fixer). More kept lines than fit: the file is never written without some of them
+    { static char big[20000]; int n = 0;
+      for (int k = 0; n < 17000; k++) n += snprintf(big + n, sizeof big - n, "1 %d 3 0 1 Gone %d\n", k + 1, k);
+      snprintf(big + n, sizeof big - n, "version 2\n");
+      put_file(path, big); copy_file(path, "build/saves/t/snap");
+      scores_load(path); assert(!scores_writable());
+      room_start(&r, 5, relay); r.run = 504; r.size = 2;
+      for (int p = 0; p < 2; p++) { r.m.here[p] = 1; r.m.who[p] = p; r.m.own[p] = 500; r.seat[p].place = p; }
+      r.cast = 3; r.crew = 3; scores_add(&r, 0);
+      assert(same_file(path, "build/saves/t/snap") && scores_unsaved()); }
+    printf("  ok: more kept lines than fit: the file stays whole, not written, and the results say so\n");
+    // 4. an upgrade that can't write (a full or locked card): the file stays as it was, and isn't written later either
+    mkdir("build/saves/ro", 0777); snprintf(path, sizeof path, "build/saves/ro/who.txt.scores"); copy_file(from, path); chmod("build/saves/ro", 0555);
+    scores_load(path);
+    assert(same_file(path, from) && !scores_writable() && scores_best(relay | BESTS, -1, NULL) == 733); // read: the old lists, Relay's sums too, for this time
+    room_start(&r, 5, relay); r.run = 505; r.size = 2;
+    for (int p = 0; p < 2; p++) { r.m.here[p] = 1; r.m.who[p] = p; r.m.own[p] = 400; r.seat[p].place = p; }
+    r.cast = 3; r.crew = 3; scores_add(&r, 0); assert(scores_unsaved() && same_file(path, from)); // the results say "Records couldn't be saved!"
+    chmod("build/saves/ro", 0777);
+    scores_load(path); assert(scores_writable() && save_version(path) == 2 && same_file("build/saves/ro/who.txt.scores.v1.bak", from)); // the next time it works
+    printf("  ok: an upgrade that can't write leaves the file as it was, and works the next time\n");
+    // 5. who.txt and the settings: version 1 needs no upgrade (no backup, not a byte changed). A made-up version 2 shows the
+    // steps keep the lines: who.txt's version goes last, so a game before 0156 still reads its character and id
+    snprintf(from, sizeof from, "%s/who.txt", fixtures); snprintf(path, sizeof path, "build/saves/t/who.txt"); copy_file(from, path);
+    assert(save_upgrade(path, WHO_VERSION, 1, NULL) == 1 && same_file(path, from) && !exists("build/saves/t/who.txt.v1.bak"));
+    assert(save_upgrade(path, 2, 1, step_test) == 2 && same_file("build/saves/t/who.txt.v1.bak", from));
+    file_text(path, text, sizeof text); assert(!strcmp(text, "3\n2864434397\nversion 2\n"));
+    { int c; unsigned id; FILE *f = fopen(path, "r"); assert(fscanf(f, "%d", &c) == 1 && fscanf(f, "%u", &id) == 1 && c == 3 && id == 2864434397u); fclose(f); }
+    snprintf(from, sizeof from, "%s/who.txt.settings", fixtures); snprintf(path, sizeof path, "build/saves/t/who.txt.settings"); copy_file(from, path);
+    assert(save_upgrade(path, SETTINGS_VERSION, 0, NULL) == 1 && same_file(path, from));
+    assert(save_upgrade(path, 2, 0, NULL) == 2); file_text(path, text, sizeof text); assert(!strncmp(text, "version 2\nmusic 0\nsound 1\nmusic_volume 3\nsound_volume 5\n", 50));
+    assert(save_upgrade(path, 1, 0, NULL) == 2 && save_version(path) == 2); // never downgraded
+    // (fixer) a last line without "\n": the version line goes on its own line, for who.txt (at the end) and the settings
+    put_file("build/saves/t/who2.txt", "3\n2864434397");
+    assert(save_upgrade("build/saves/t/who2.txt", 2, 1, NULL) == 2 && save_version("build/saves/t/who2.txt") == 2);
+    file_text("build/saves/t/who2.txt", text, sizeof text); assert(!strcmp(text, "3\n2864434397\nversion 2\n"));
+    put_file("build/saves/t/set2", "music 0\nsound_volume 5");
+    assert(save_upgrade("build/saves/t/set2", 3, 0, NULL) == 3);
+    file_text("build/saves/t/set2", text, sizeof text); assert(!strcmp(text, "version 3\nmusic 0\nsound_volume 5\n"));
+    printf("  ok: who.txt and settings: version 1 untouched; a version line at the end keeps who.txt readable by older games; never downgraded\n");
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) return 1;
 #ifdef PONG_STUDY
@@ -2760,6 +2887,7 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[1], "lagstudy")) { setvbuf(stdout, NULL, _IONBF, 0); lagstudy(); return 0; }
 #endif
     setvbuf(stdout, NULL, _IONBF, 0); // a failed check still shows the lines before it
+    if (!strcmp(argv[1], "saves")) { saves_test(argc > 2 ? argv[2] : "fixtures/saves/v1"); return 0; }
     if (!strcmp(argv[1], "lagtest")) { lagtests(); return 0; }
     if (!strcmp(argv[1], "hotspot")) { if (getenv("HOT")) sscanf(getenv("HOT"), "%d %d %d %d %d", &hot_leg.delay, &hot_leg.jitter, &hot_leg.loss, &hot_leg.stall_every, &hot_leg.stall_ms); hotspot_stories(); tap_stories(); tap_sweep(); late_tap_story(0); late_tap_story(1); boss_cut_stories(); host_bars_story(); relay_story(4); relay_story(8); return 0; }
     if (!strcmp(argv[1], "net")) {

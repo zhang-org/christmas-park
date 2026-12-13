@@ -6,6 +6,10 @@
 #   ssid       the name in hex
 #   secret     "-" open, "p" + the password in hex, or "k" + a 64-digit key (what Onion writes as psk=... without quotes)
 #   flags      "h": hidden (scan_ssid=1), or "-"
+# Version (decisions 0153, 0156): $NETS/version holds the list's layout version; no such file is version 1 (this layout). A list
+# from a newer game (a bigger number there) is left alone: read as well as this layout can, never written, and Onion's file
+# isn't rewritten from it. A new layout raises NETS_VERSION and adds an upgrade step run from nets_lock (the old list kept as
+# networks.v<N>.bak, the new one written next to it and renamed, then $NETS/version the same way) and a test in nets-test.sh.
 # It is only on this Miyoo's SD card (Saves/CurrentProfile/christmas_park_wifi): make-card leaves that folder out
 # (card-leave-out.txt) and deploy.sh never copies it. Onion's own file, $CONF, gets every remembered network back
 # (nets_merge), so the Miyoo joins whichever is in range, also outside Christmas Park.
@@ -15,7 +19,7 @@
 # Only what wpa_supplicant can read goes into Onion's file (secret_ok, nets_valid): one bad network there and wpa_supplicant
 # refuses the whole file, and the Miyoo has no Wi-Fi at all.
 : "${CONF:=/appconfigs/wpa_supplicant.conf}" "${NETS:=/mnt/SDCARD/Saves/CurrentProfile/christmas_park_wifi}"
-NETS_MAX=20
+NETS_MAX=20 NETS_VERSION=1
 LC_ALL=C; export LC_ALL
 
 # awk functions every program below starts with
@@ -88,7 +92,9 @@ nets_lock() { # one change at a time (the start of park.sh and a join can meet).
 }
 nets_unlock() { [ "$nets_held" = 1 ] && rmdir "$NETS/.lock" 2>/dev/null; nets_held=0; } # wifi.sh also calls it when it is stopped
 nets_same() { [ -f "$1" ] && [ -f "$2" ] || return 1; if command -v cmp >/dev/null 2>&1; then cmp -s "$1" "$2"; else [ "$(md5sum < "$1")" = "$(md5sum < "$2")" ]; fi; }
-nets_save() { # $1: the new list, in a file next to it. Only a list that changed is written, and always whole (rename)
+nets_newer() { nets_v=$(head -n 1 "$NETS/version" 2>/dev/null | tr -cd 0-9); [ -n "$nets_v" ] && [ "$nets_v" -gt "$NETS_VERSION" ]; } # a newer game's list
+nets_save() { # $1: the new list, in a file next to it. Only a list that changed is written, and always whole (rename). Never a newer game's list
+    if nets_newer; then rm -f "$1"; return 0; fi
     if nets_same "$1" "$NETS/networks"; then rm -f "$1"; return 0; fi
     chmod 600 "$1" 2>/dev/null; mv -f "$1" "$NETS/networks"
 }
@@ -184,6 +190,7 @@ nets_forget() {
 # used first (highest priority), marked id_str="park". A copy of the old file stays in $CONF.park-bak. Only a file that
 # changes is written, always whole (rename): a power cut leaves the old one or the new one.
 nets_merge() {
+    nets_newer && return 0 # a newer game's list: Onion's file stays as that game wrote it
     [ -f "$CONF" ] && [ -z "${1:-}" ] && [ ! -s "$NETS/networks" ] && return 0 # nothing remembered yet (a gift Miyoo): Onion's file stays exactly as it is
     nets_lock
     nets_new="$CONF.park-new.$$"

@@ -43,6 +43,20 @@ Open a room, press A at the game cabinet in front of the tree, choose CPUs and p
 - Teams: are 2 against 1 and 3 against 2 fair?
 - Hand it to someone who never played, and say nothing. Where do they get stuck?
 
+## Next version: saves are kept through updates
+
+Decision 0156. Not in v2.6.0: only for the version after it. Nothing changes in how the games play, and it still plays with v2.6.0 Miyoos (version 27).
+
+- **Copy the new version over the old one** (keep the old ChristmasPark folder, copy the new one over it). Open Multi-player: you should still be who you were (no "Who are you?"), your music and sound settings should be the same, and Records should still have your high scores, wins and Party wins.
+- **Reindeer Relay's personal bests start again.** Old ones added up all your legs and can't be compared with a single leg, so they're put aside (still in the file, not shown). Play one Relay game: your fastest leg should show as your best.
+- **Change a setting, close the game and open it again:** it should stay.
+- **Next to who.txt** on the card you'll now see `who.txt.scores.v1.bak`: the records exactly as they were before the update. Don't delete it.
+- **Copy v2.6.0 back on afterwards** (only if you want to try): it should still open, with your records. Play one Relay game on it, then copy the new version on again: that Relay best should still be there (it isn't put aside a second time), and there should still be only one `.v1.bak`.
+- **Note about tonight's playtest:** Relay bests set on v2.6.0 before this update are put aside too (the file can't tell them from the old added-up ones). They're still in the file and the backup.
+- **If records ever can't be saved** (a full or locked card), the results now say "Records couldn't be saved!" and the Records page says "Records can't be saved now!" instead of losing them without a word. You shouldn't see either.
+
+Tell me: anything you had before that's missing, and if "Who are you?" ever comes up by itself.
+
 ## New: saved Wi-Fi
 
 Decision 0151. The Miyoo remembers every Wi-Fi it was on, and joins whichever is in range by itself, also outside Christmas Park. Keep your hotspot on with SSH while you try this: if anything goes wrong, the Miyoo should always come back to the hotspot.

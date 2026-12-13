@@ -169,7 +169,14 @@ static void read_rooms(void) { // lines of "signal name people max game playing"
 }
 static const char *save_path(void) { const char *p = getenv("PARK_SAVE"); return p ? p : "/tmp/park-who"; }
 
-static void save_who(void) { FILE *f = fopen(save_path(), "w"); if (f) { fprintf(f, "%d\n%u\n", me_chr, (unsigned)my_id); fclose(f); } }
+static int who_frozen, set_frozen; // 0156: a newer game's who.txt or settings (or an upgrade that failed): read, never written
+static void save_who(void) { // "character", "this Miyoo's id", then its version last: older games read only the first two numbers. Written whole, then renamed (0156)
+    char part[310];
+    if (who_frozen) return;
+    snprintf(part, sizeof part, "%s.new", save_path());
+    FILE *f = fopen(part, "w");
+    if (f) { fprintf(f, "%d\n%u\nversion %d\n", me_chr, (unsigned)my_id, WHO_VERSION); save_finish(f, part, save_path()); }
+}
 
 // ---- Settings: only this Miyoo's sound, saved next to who.txt. Never part of the room, so every Miyoo still plays the same game
 enum { SET_MUSIC, SET_SOUND, SET_MUSIC_VOLUME, SET_SOUND_VOLUME, SET_WIFI, SET_WHO, SETTING_ROWS }; // SET_WIFI: the Wi-Fi screen (0151), not in a room
@@ -180,6 +187,8 @@ static const char *settings_path(void) { static char p[300]; snprintf(p, sizeof 
 static void settings_load(void) { // lines of "name number"; a missing or broken file keeps the defaults
     char name[24];
     int v;
+    int at = save_upgrade(settings_path(), SETTINGS_VERSION, 0, NULL); // "version 1" first (0156); the loop below skips it
+    set_frozen = at && at != SETTINGS_VERSION;
     FILE *f = fopen(settings_path(), "r");
     while (f && fscanf(f, "%23s %d", name, &v) == 2) {
         if (!strcmp(name, "music")) set.music = v != 0;
@@ -192,11 +201,11 @@ static void settings_load(void) { // lines of "name number"; a missing or broken
 static void settings_save(void) { // a new file, then renamed, so a power cut never leaves half a file
     char part[310];
     snprintf(part, sizeof part, "%s.new", settings_path());
+    if (set_frozen) return;
     FILE *f = fopen(part, "w");
     if (!f) return;
-    fprintf(f, "music %d\nsound %d\nmusic_volume %d\nsound_volume %d\n", set.music, set.sound, set.music_volume, set.sound_volume);
-    int ok = !fflush(f) && !ferror(f);
-    if (!fclose(f) && ok) rename(part, settings_path());
+    fprintf(f, "version %d\nmusic %d\nsound %d\nmusic_volume %d\nsound_volume %d\n", SETTINGS_VERSION, set.music, set.sound, set.music_volume, set.sound_volume);
+    save_finish(f, part, settings_path());
 }
 static void music_key(void) { set.music ^= 1; settings_save(); toast = ticks + 75; } // SELECT, anywhere: like single player's note
 
@@ -1525,6 +1534,8 @@ void retro_set_environment(retro_environment_t cb) { bool yes = true; env = cb; 
 bool retro_load_game(const struct retro_game_info *info) {
     (void)info;
     enum retro_pixel_format fmt = RETRO_PIXEL_FORMAT_RGB565;
+    int at = save_upgrade(save_path(), WHO_VERSION, 1, NULL); // 0156: who.txt's version is its last line
+    who_frozen = at && at != WHO_VERSION;
     FILE *f = fopen(save_path(), "r");
     if (f) { if (fscanf(f, "%d", &me_chr) != 1 || me_chr < 0 || me_chr > 9) me_chr = 0; else known = 1; if (fscanf(f, "%u", &my_id) != 1) my_id = 0; fclose(f); }
     if (!my_id) { // the first time

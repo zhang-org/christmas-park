@@ -224,6 +224,11 @@ static void records_shots(void) {
     to_play(5, elf, 30); while (r->phase != RESULT) play(1, 0, 0); finished(5, 2); r->m.shown[2] = 3; add(r, 2); r->timer = 120; see(2);
     go(SCORES); wins = REC_BESTS; cursor = 0; shot(); show_top(sled | BESTS, -1); shot(); show_top(hockey | BESTS, -1); shot(); look = -1; wins = REC_WINS; shot(); // the records afterwards
     f = fopen("scores-0140", "r"); char all[2000] = ""; all[fread(all, 1, sizeof all - 1, f)] = 0; fclose(f); printf("%s", all);
+    printf("unsaved: from screen %d\n", count + 1); // 0156 fixer: records that can't be saved (a newer game's file here; a full or locked card is the same) are never a silent loss
+    f = fopen("scores-0156", "w"); fprintf(f, "version 9\nbest 1 9 3 0 0 Find the Elf\n"); fclose(f); scores_load("scores-0156");
+    add(r, 2); r->timer = 120; see(2); // "Records couldn't be saved!" among the lines
+    go(SCORES); wins = REC_BESTS; cursor = 0; shot(); // and on the records page
+    remove("scores-0156"); scores_load("scores-0140");
 }
 // Decision 0142: Team Party. The settings box in the lobby, the party's teams screen, results with the team tally, the Decider, the podium; and a team game that adds up
 static void party_to(int phase_, int win) { // plays the room on until phase_; a game that ends is won by team win (-1: as it was)
