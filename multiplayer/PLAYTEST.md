@@ -105,6 +105,15 @@ Decision 0152: Volleyball is rebuilt. One Miyoo with CPUs is enough for 1 to 6; 
 10. **A friend's ball:** 2 v 2 with a friend. When the ball comes to your friend (their ring blinks), press A anyway: your bottom line says "Charly plays this one" (your friend's name), and you don't touch it.
 11. **Jumping while running:** run toward the ball and press B: you keep going, but only about half as fast, so the jump stays near the ball. Try it on the Server too, where buttons come a little late: does the 2nd hit (the set) still feel reachable?
 
+## New in version 27: the connection in every game
+
+Decision 0152 ("Connection" at its end). Two Miyoos; four for the last one.
+1. **Nothing jumps:** play a fast game (Snow Fort, Snowball Dodge, Cookie Grab) on Direct, then on Server, then on LAN. The other people and the snowballs shouldn't jump or snap back any more.
+2. **Your own buttons:** in those games your own snowman now moves about one frame later than before (Server a little more, LAN from almost nothing to about one frame). The Server stays a bit slower than Direct on your own buttons (about 66-83 ms against 50-59 ms): it fixed the jumps, not that. Does it feel slow or sticky anywhere? Say where.
+3. **Ping Pong is as before:** on Direct your paddle should feel exactly like in the last version; on the Server a hair later at most. Listen to the other player's paddle: a few times a minute its sound can come a moment (33 ms) late. If you hear that, say so: Claude can trade it for 17 ms more on your own paddle.
+4. **Four people:** on the Server with four, a fast game should look calm. On Direct with three or four it still jumps between two guests, about as much as before (that way isn't covered: it would cost much more delay). For three or more in different houses, use the Server. Say if Direct with four bothers you.
+5. **Six people on the Server:** with six or more, everyone's own buttons now wait the most (100 ms, like on a hotspot) even on good Wi-Fi, so the others don't jump. Play a fast game with six: does your own snowman feel too slow?
+
 ## New in version 27: fixes after the review
 
 1. **Ping Pong CPUs against you:** play 1 v 1 against a CPU a few times. In a normal rally it should play exactly like the single-player CPU of the same level (Easy to Hard). Only a very long rally (more than 16 hits) makes it start to miss. Is it too hard, or are matches too long? Say which.

@@ -322,7 +322,7 @@ void net_receive(Net *n, int from, const void *data, int size) {
     if (size < 9) return;
     memcpy(&magic, data, 4);
     if (magic != MAGIC) return;
-    if (n->hosting) { if (size == sizeof(Up)) { host_receive(n, from, data); if (n->server && n->livef > 0 && humans(&n->live) <= 4) send_rows(n, n->livef - 1, 1); } return; } // 0152: relay at once
+    if (n->hosting) { if (size == sizeof(Up)) { host_receive(n, from, data); if (n->server && n->livef > 0) send_rows(n, n->livef - 1, 1); } return; } // 0152: relay at once
     if (size < (int)offsetof(Down, rows)) return;
     if (((const Down *)data)->type == OLD) { n->status = NET_OLD; return; }
     if (((const Down *)data)->version == version()) joiner_receive(n, data, size);
@@ -338,8 +338,17 @@ static void own_buttons(Net *n, int f, int buttons) { // the frames up to f + de
         n->filled = k;
     }
 }
+// 0152 (the connection for every game): on a server a button goes from a, in to the server, and out to b. The 85th percentile of a's age + b's age (each
+// person's ages as they came, added in every way): finer than twice the worst one's, which jumps by 2 frames when the worst age goes from 2 to 3
+static int pair_trip(const Net *n, int a, int b) {
+    int c[63] = { 0 }, all = 0, sum = 0, v = 0;
+    for (int i = 0; i < 32; i++) for (int j = 0; j < 32; j++) c[i + j] += n->peer[a].age[i] * n->peer[b].age[j];
+    for (int i = 0; i < 63; i++) all += c[i];
+    for (; v < 62 && (sum += c[v]) * 100LL < all * 85LL; v++) {}
+    return v;
+}
 static void measure(Net *n, int f) { // how old are people's newest buttons, 85% of the time? Then everyone's delay
-    int worst = 0, guests = 0;
+    int worst = 0, guests = 0, a = -1, b = -1, counted = 0; // a, b: the two slowest who count (pair_trip())
     for (int p = first(n); p < MAXP; p++) {
         struct Peer *q = &n->peer[p];
         guests += q->used;
@@ -350,11 +359,11 @@ static void measure(Net *n, int f) { // how old are people's newest buttons, 85%
             int all = 0, sum = 0, v = 0;
             for (int i = 0; i < 32; i++) all += q->age[i];
             for (; v < 31 && (sum += q->age[v]) * 100 < all * 85; v++) {}
-            for (int i = 0; i < 32; i++) q->age[i] = q->age[i] * 3 / 4; // the last 2 seconds count most
-            q->slow = v;
+            q->slow = v; counted |= 1 << p; // (their ages count less below, after pair_trip())
             n->bars = (n->bars & ~(3u << p * 2)) | (uint32_t)(v < 6 ? 3 : v < 11 ? 2 : 1) << p * 2;
         }
         if (q->slow > worst) worst = q->slow;
+        if (a < 0 || q->slow > n->peer[a].slow) { b = a; a = p; } else if (b < 0 || q->slow > n->peer[b].slow) b = p;
     }
     if (!n->server && n->clock % 30 == 0) { // 0150: the Miyoo running the room has bars too: from how old the rows its guests have are, there and back.
         int best = -1, any = 0, heard = 0;    // The best guest's: when the room's own Wi-Fi is bad, everyone's is slow; when only one guest's is, the others' are quick
@@ -372,20 +381,27 @@ static void measure(Net *n, int f) { // how old are people's newest buttons, 85%
         if (best >= 0 || !any || heard == 1) n->bars = (n->bars & ~3u) | (uint32_t)(best < 0 || best < 6 ? 3 : best < 11 ? 2 : 1); // in 2-frame steps: the way there and back is twice one guest's age
     }
     if (n->clock % 30) return;
+    int trip = !n->server ? worst : a < 0 ? 0 : pair_trip(n, a, b < 0 ? a : b) - 1; // 2 people or more: the slowest two; one: as if two like them
+    for (int p = first(n); p < MAXP; p++) for (int i = 0; i < 32 && counted >> p & 1; i++) n->peer[p].age[i] = n->peer[p].age[i] * 3 / 4; // the last 2 seconds count most
     // 0152 (the Ping Pong connection study, pongstudy.sh): on a Miyoo host a guest's buttons come one way, straight to the room. On a server they go in to the
-    // server and out to the other Miyoos, so the delay covers both ways: twice the way in, less 2 (the way in is counted in whole frames, rounded up, with up to
-    // a frame of the server's tick: both twice). Before, the way out was always a guess: 1.3 frames of the other person guessed against Direct's 0.4 over the
-    // same path, and the other paddle jumped 30 times as often. Now 0.5 frames and 39 ms of delay, like Direct (34 ms). (2 * worst - 1 guessed even less but
-    // added a frame of delay, 56 ms, and the drawing hides what's left: games/pingpong.c shown())
-    int both = n->server ? worst * 2 - 2 : worst;
-    int want = clampi(both - (in_game(&n->live) ? 1 : 3), 0, DELAY_MAX); // correcting 3 frames is hardly visible in a menu, but in a ball game the ball and the others jump
+    // server and out to the other Miyoos, so the delay covers both ways: twice the way in (counted in whole frames, rounded up, with up to a frame of the server's tick).
+    // 0152 (the connection for every game, lagstudy.sh): in a game the delay covers the whole trip: worst on a Miyoo host, pair_trip() - 1 on a server (2 x worst - 2
+    // before). One frame less (worst - 1 before) left the other people's buttons a guess for the last frame of the trip: 5 to 54 visible corrections a minute with
+    // 2 to 4 people (LAN 27 to 78), now 0 to 1, for about one frame (17 ms) more on everyone's buttons, 1.4 on a server (decision 0152, "Connection").
+    // The guest-to-guest way with 3 or more on a Miyoo host (in, then out again: twice as long) stays a guess: covering it cost 2 frames more (100 ms in all).
+    // A game whose drawing hides the last frame by itself (GameDef.smooth: Ping Pong) keeps the frame under the trip: there the frame more showed nothing new.
+    // Outside a game (the park map, menus) a correction of 3 frames is hardly visible: the delay stays 3 frames under the trip there, as before
+    int smooth = in_game(&n->live) && n->live.game < game_count && games[n->live.game]->smooth; // Ping Pong's drawing hides the last frame: GameDef.smooth
+    int want = clampi(in_game(&n->live) ? trip - smooth : (n->server ? worst * 2 - 2 : worst) - 3, 0, DELAY_MAX);
     if (want > n->delay) n->delay++;
     else if (want < n->delay - 1 || (!want && worst < 3)) n->delay -= n->delay > 0 && n->clock % 120 == 0;
     n->cut = clampi(worst - n->delay + 4, n->server || (n->patient && guests == 1) ? LATE_MAX : LATE, LATE_MAX);
 }
 
 // The rows to everyone (host_tick()), and on a server also right when someone's buttons arrive (relay, 0152): the others get them up to a frame sooner.
-// A relay sends only rows, at most one packet per Miyoo per frame, and only with 4 people or fewer (more would fill the server's Wi-Fi: 10 people were 11 times the packets)
+// A relay sends only rows, at most one packet per Miyoo per frame. 0152 (the connection for every game): with any number of people (it was only 4 or fewer):
+// with 6 to 10 the timed packets go every 2 frames, and without the relay 32 to 51 corrections a minute were left, with it 3 to 7. Each Miyoo then gets about
+// 85 packets a second, fewer than with 4 people (about 115)
 static void send_rows(Net *n, int f, int relay) {
     int every = send_every(n);
     for (int p = first(n); p < MAXP; p++) {

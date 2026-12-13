@@ -145,6 +145,47 @@ Rollback copies and replays the game, so any slip makes the Miyoos disagree:
 
 Adam is new to networking, so use plain words. You can't see the Miyoo's screen: after each change, say exactly what to try and what should happen. Both Miyoos must stay identical, and Onion must keep working the way it does now. Keep bot tests short: Adam playtests.
 
+## State on 2026-12-12 (version 27, the connection for every game)
+
+The step after the round's workflow ("Added: the connection for every game" in [0152](../docs/decisions/0152-feedback-v26.md); the calls and reasons are at its end under "Connection"). Part of draft PR #198. No packet changed, `PARK_VERSION` stays 27.
+
+**What changed** (`net.c`, `park.h`, `games/pingpong.c`):
+- **The in-game delay covers the whole trip** (`measure()`): Miyoo host `worst` (was `worst - 1`); server `pair_trip(a, b) - 1` (was `2 x worst - 2`, which the up-fast/down-slow delay often left at `2 x worst - 1` or more). `pair_trip()` adds the two slowest people's age histograms in every way (a 32 x 32 sum) and takes the 85th percentile: finer than twice the worst, which jumps 2 frames when an age goes from 2 to 3. The ages now count less (x 3/4) after it, for everyone measured that frame. Outside a game the delay is as before (`worst - 3`, server `2 x worst - 5`).
+- **`GameDef.smooth`** (new, last field): 1 keeps the in-game delay one frame under the trip. Only Ping Pong sets it: its `shown()` hides that frame, so the frame more only made the paddle later.
+- **The server relays at once with any number of people** (`net_receive()`; was 4 or fewer). Still at most one packet a Miyoo a frame (`Peer.relayed`).
+
+**Tools:** `./lagstudy.sh` (`lagstudy.c`, included by `test.c` with `-DLAG_STUDY`) plays every game over simulated links and prints a line a game: own delay, rollbacks, visible corrections (the picture after a rollback against the one shown), big ones, score corrections, late and ghost sounds, guessed frames, packets, delay changes. `CASES="D2 D4 S2 S4 S6 H2 HS"` (D Direct, S server, H2/HS one on a hotspot, number = people; prefix L one Wi-Fi, P `pongstudy.sh`'s legs, F the last person far away), `GAMES=`, `SECS=` (60), `SEEDS=` (3), `NETC=path` for another `net.c`. Several minutes for everything; run cases in parallel. Its Ping Pong line isn't the drawn picture (`shown()` keeps its own memory): use `pongstudy.sh` for Ping Pong.
+
+**Measured** (`lagstudy.sh`, 25 games without Ping Pong, averages; "fast" is Snow Fort, Cookie Grab, Snowman Defense and Snowball Dodge):
+
+| Link | own delay, frames (ms) | visible corrections a minute | fast games | late sounds a minute | score corrections a minute | delay changes a minute |
+|---|---|---|---|---|---|---|
+| LAN 2 (4-12 ms a way) | 0.26 (4) -> 1.91 (32) | 27.7 -> 0.0 | 48.9 -> 0.0 | 0.34 -> 0 | 0.71 -> 0 | 2.3 -> 0.3 |
+| LAN 4 | 0.65 (11) -> 1.97 (33) | 79.9 -> 0.2 | 130.9 -> 0.4 | 0.69 -> 0 | 2.86 -> 0 | 5.7 -> 0.3 |
+| Direct 2 (24-40 ms, `pongstudy.sh`'s) | 2.00 (33) -> 3.00 (50) | 5.2 -> 0.0 | 9.7 -> 0.0 | 0.05 -> 0 | 0.09 -> 0 | 0 -> 0 |
+| Direct 2 (30-44 ms) | 2.52 (42) -> 3.52 (59) | 10.6 -> 0.0 | 19.3 -> 0.0 | 0.19 -> 0 | 0.32 -> 0 | 0.9 -> 0.9 |
+| Direct 4 (30-44 ms) | 3.02 (50) -> 4.00 (67) | 124 -> 110 | 209 -> 188 | 1.16 -> 0.94 | 5.91 -> 3.76 | 1.1 -> 1.5 |
+| Direct 4, one guest far | 4.91 (82) -> 5.90 (98) | 103 -> 78 | 173 -> 132 | 0.94 -> 0.68 | 4.36 -> 2.46 | |
+| Server 2 (`pongstudy.sh`'s legs) | 2.36 (39) -> 3.96 (66) | 5.4 -> 0.0 | 9.8 -> 0.0 | 0.03 -> 0 | 0.13 -> 0 | 4.2 -> 0.2 |
+| Server 2 (23-32 ms to the server) | 3.87 (65) -> 5.00 (83) | 14.1 -> 0.0 | 26.7 -> 0.0 | 0.15 -> 0 | 0.40 -> 0 | 0 -> 0 |
+| Server 4 (`pongstudy.sh`'s legs) | 2.58 (43) -> 3.99 (66) | 15.5 -> 0.2 | 24.8 -> 0.2 | 0.12 -> 0 | 0.51 -> 0 | 12.5 -> 0.3 |
+| Server 4 (23-32 ms) | 3.87 (65) -> 5.00 (83) | 55.3 -> 0.8 | 99.6 -> 1.4 | 0.47 -> 0 | 0.96 -> 0.02 | 0 -> 0 |
+| Server 6 | 4.63 (77) -> 6.00 (100) | 198 -> 2.8 | 308 -> 4.2 | 1.42 -> 0.01 | 7.57 -> 0.06 | 10.6 -> 0 |
+| Server 10 | 4.72 (79) -> 6.00 (100) | 278 -> 6.9 | 398 -> 10.0 | 1.90 -> 0.05 | 12.8 -> 0.32 | |
+| Direct 2 / Server 2, one on a hotspot | 6.00 (100), unchanged | 85.5 / 89.2, unchanged | | | | |
+
+With a fixed delay (to find the least that's enough): LAN needs 1 frame, Direct 3, the server 3 to 5 (by link); one frame less leaves 0.6 to 27 corrections a minute (LAN about 27, Direct 5 to 17, server 0.6 to 11). The new rule lands on these, a little above on LAN (the delay that went up at the start of a game doesn't come down by one frame; lowering it after 10 quiet seconds saved 8 ms for 2 to 3 delay changes a minute, so it stays: 0152, "Connection, the fixer"). The Server stays 1 to 2 frames above Direct on your own buttons: `pair_trip() - 2` brings back 19 to 76 corrections a minute.
+
+**Ping Pong** (`pongstudy.sh`, 4 x 150 s; with `.smooth`): Direct delay 2.00 (33 ms) unchanged, Server same legs 2.40 -> 3.00 (50 ms), Server 40-55 ms 2.66 -> 3.38 (56 ms), 80-105 ms 5.94 -> 6.00; drawn ball and other player jumps 0, "looked like a miss, then returned" 0, before and after. Without `.smooth` it was 50 ms on Direct and 67-73 ms on the server, for nothing visible. What `.smooth` costs is heard, not seen (the fixer, `lagstudy.sh`): the other player's paddle and swing sounds 2 frames late after a correction, 2.7 a minute (Direct 2, Server 2) to 3.9 (Server 4), a point sound about once in 5 minutes, never a sound for something that didn't happen; without `.smooth` 0. Kept for the paddle's feel (0152, "Connection, the fixer").
+
+**Not changed, with numbers in 0152:** the guest-to-guest way with 3 or more on a Miyoo host (2 frames more delay to cover), the room's Miyoo forwarding at once (it already does every frame), a phone's hotspot (the delay is already at its most).
+
+**Traffic:** 10 people on the server (`check.sh net`): 265 kB/s and 1155 packets/s from the server (was about 97 kB/s without the relay); each Miyoo gets about 85 packets a second (4 people: about 115).
+
+**Tests (the fixer):** `relay_story(8)` runs the relay with 8 people on the server on a stalling hotspot, next to the old 4. `lagstudy.sh` refuses a case it doesn't know.
+
+**Checks:** every `check.sh NAME`, `ROUNDS=400 check.sh net` (0 different), `check.sh hotspot`, `check.sh lagtest`, `screens.sh`, `build.sh`, `nets-test.sh`, `multiplayer/server/test.sh`, default dice.
+
 ## State on 2026-12-12 (version 27, the fixer's round after the three builders)
 
 The review of PR #198 found 15 things; what was fixed and what was decided is in [0152](../docs/decisions/0152-feedback-v26.md) under "Claude's calls" ("Fixer"). In short:
