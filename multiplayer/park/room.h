@@ -2,7 +2,7 @@
 #pragma once
 #include <stddef.h>
 #include "park.h"
-#define PARK_VERSION 28 // add 1 when the rules of any game or the packets change: only equal versions play together
+#define PARK_VERSION 29 // add 1 when the rules of any game or the packets change: only equal versions play together
 #define SW 640
 #define SH 480
 // What a Miyoo sends the room (Row.in) is 16 bits: the game's buttons (GAME_KEYS), or one of these, which are never a game's button
@@ -81,8 +81,10 @@ typedef struct {
     int32_t menus;                           // 0150 (second audit): whose START menu is open in the game now (bits; BTN_MENU), copied to Match.menus
     int32_t cast, quit;                      // 0150 (second audit): who plays this game (bits, from its start; leaving before GO takes them out), and who of them left or was
                                              // taken out since GO, or left the podium. The results and the podium stay as they ended: these people stay on them, marked "left"
-    int32_t watch, watch_spare;              // 0152: who pressed A at the cabinet while someone else picked, and still stands there facing it (bits). When the picker
-                                             // lets go (B, leaving, a break, another character) the first of them by seat picks next (hand_off()). spare: keeps the size a multiple of 8
+    int32_t watch, setup;                    // 0152: who pressed A at the cabinet while someone else picked, and still stands there facing it (bits). When the picker
+                                             // lets go (B, leaving, a break, another character) the first of them by seat picks next (hand_off()).
+                                             // setup (0157, was a spare): the game's Setup at the cabinet (GameDef.setup_row; Curling: 0 4 stones a team, 1 8), copied to Match.setup.
+                                             // Back to 0 when another game is picked
     Walker walk[MAXP];
     Seat seat[MAXP];
     Seat was[MAXP];     // 0150: the seat of someone in quit as it was when they left (a newcomer may sit there now): the results and the podium draw them from it

@@ -182,7 +182,7 @@ static void draw_board(const Clock *g, const Match *m) {
         return;
     }
     int now = g->phase == RUN ? START - g->t : START;
-    seconds(t, now / 6 * 6); // the last number only moves 10 times a second, easier to read
+    seconds(t, now); // every digit runs, the hundredths too (0157: they stood at 0 when it only moved 10 times a second)
     text_big(120, y + 24, lit ? t : "?.??", !lit ? RED : g->phase == READY ? YELLOW : GREEN, 3);
 }
 

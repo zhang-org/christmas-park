@@ -2,7 +2,9 @@
 // them out, chosen teams may be uneven, 1 vs 5) on a snowy court seen from the side and a little above, like Ice Hockey's rink: you run in all directions.
 // Rally points: first to 5, 2 ahead, a 2:00 clock.
 //
-// A SWINGS AT ONCE. A press starts a swing of SWING frames (12, about 0.2 s) (then REST frames before the next one; an A pressed in the rest swings when it is over); the swing hits the ball the first frame it is within reach
+// A SWINGS AT ONCE. A press starts a swing of SWING frames (12, about 0.2 s) (then REST frames before the next one, MISSREST (1/3 s) after a second miss within
+// AGAIN frames of the first, which is mashing; an A in the rest does nothing, 0157); the swing hits the ball the first frame it is within reach. A person's A up to GRACE frames late (8) still plays a ball that
+// was in reach just before, as it was then (it went past your head, 0157)
 // (REACH across, from LOW to HIGH over the feet: standing under the pink ring is enough). Every swing makes a sound, also one that misses.
 // WHO TOUCHES. Anyone of the side where the ball is, except who touched it last (a team of one may), and never while the ball still goes up (vz > 0), and at least
 // GAP frames after the last touch. Two swinging in reach on the same frame: the hands nearest the ball, then the lower seat. The star over a head is only a hint:
@@ -11,7 +13,7 @@
 // on the snow is a high set 16 px from the net, in front of the friend nearest it, the 3rd on the snow is a plain ball over, to one of 9 spots the D-pad picks.
 // A SPIKE: B jumps (half the run's speed goes on), A in the air swings. On the 2nd or 3rd touch (never the 1st), within SPIKEX of the net and the ball at least
 // NETH high, the swing is a Spike to the crosshair: it shows on the other court for everyone while you are in the air and slides with the D-pad (CROSSV, about
-// 2 px a frame). A Spike flies 3 px a frame (faster than anyone runs); met at the top of your jump (|vz| <= PERFECT) it's a "Smash!", 3.5 px a frame.
+// 2 px a frame). A Spike flies 3 px a frame (faster than anyone runs); met at the top of your jump (|vz| <= PERFECT) it's a "Smash!", 3.5 px a frame. The ball glows gold while a spiker is at the top (0157).
 // A BLOCK: someone of the other side in the air by the net (BLOCKX) whose hands are where a spike crosses the net blocks it: right in the middle of the hands it
 // drops back on the spiker's side ("Block!"), else it pops up on the blocker's side as a free 1st touch. No dives.
 // THE SERVE: tap A (let go within TAP frames) for a plain serve to the spot the D-pad picks. Hold A: the marker climbs a meter like Ping Pong's; let go in the red
@@ -41,7 +43,9 @@ enum { BLOCKX = 14, BLOCKW = 9, STUFF = 4, BLOCKLO = 8, BLOCKHI = 34, POPZ = 40 
                                                                   // hands (STUFF: right in the middle) and BLOCKLO to BLOCKHI over the feet; POPZ: a block that pops up
 enum { MARKV = 192, TRACK = 48, BOXLO = 28, BOXN = 13 };          // the serve meter: 0.75 px a frame, 48 px tall; the red box's middle 28 to 40 px up
 enum { SLOW = 20, SLOWER = 2, MISS = 8, MISSER = 4, SLOWS = 22, MISSS = 20, CPUSPIKE = 15, CPUTIMED = 20, SHIFT = 14, SHIFTD = 8, REACT = 20, CPUBLOCK = 8, CPUSLIP = 10 }; // the CPU, see cpu_late()
-enum { RING = 32, PAST = 8 };                                     // frames of each side's crosshair kept, for the CPUs' reaction; of the ball and everyone's place, for late buttons (more than LAG_MAX + 1)
+enum { RING = 32, PAST = 16 };                                    // frames of each side's crosshair kept, for the CPUs' reaction; of the ball and everyone's place, for late buttons and GRACE (more than LAG_MAX + GRACE)
+enum { GRACE = 8, MISSREST = 20, AGAIN = 30 };                   // 0157: a person's A still plays a ball that was in reach up to GRACE frames before it (it just went past your head);
+                                                                  // a swing that touched nothing within AGAIN frames of another miss rests MISSREST frames (mashing A), and an A then does nothing
 enum { LAGFREE = 2, LAGREACH = 24 };                              // a slow link (0154): each frame of button delay over LAGFREE gives LAGREACH 16ths of a pixel more reach across
 enum { WIN = 5, AHEAD = 2, TIME = 120 * 60, EXTRA = 30 * 60, CHEER = 110, LATE = 8, HINTT = 90, IDLE_SERVE = 1200 }; // IDLE_SERVE: 20 s, as in Ping Pong (0150)
 enum { SERVE, RALLY, POINT };
@@ -53,6 +57,7 @@ typedef struct {
     int32_t jump, swing;         // jump: frames since the jump began (0: on the snow); swing: frames left of the swing and its rest (it hits while swing > REST); below 0: A was pressed in the rest, -swing frames of rest left, then a swing
     int32_t flip, moving;
     int32_t ax, ad;              // the crosshair on the other court (while in the air)
+    int32_t missed;              // frames left in which another miss means the long rest (MISSREST): mashing A (0157)
 } Player;
 typedef struct { int32_t x, d, z, vx, vd, vz; } Ball;
 typedef struct {
@@ -74,7 +79,7 @@ typedef struct {
     Ball past[PAST];                     // the ball at the end of each of the last PAST steps of a rally, by tick % PAST: a late A is judged by the ball they saw (0154)
     int32_t trail[MAXP][PAST][2];        // where each one stood (x, d) at the end of each of the last PAST steps: a late B jumps from where they saw themselves (0154)
 } Volley;
-_Static_assert(sizeof(Volley) == 4 * (4 + 11 + 4 + 6 + 4 + 7 + 6 + 4 * MAXP + 11 * MAXP + 2 + MAXP + 2 + 1 + 2 * RING + 6 * PAST + 2 * MAXP * PAST), "Volley has padding");
+_Static_assert(sizeof(Volley) == 4 * (4 + 11 + 4 + 6 + 4 + 7 + 6 + 4 * MAXP + 12 * MAXP + 2 + MAXP + 2 + 1 + 2 * RING + 6 * PAST + 2 * MAXP * PAST), "Volley has padding");
 
 static int dir(int t) { return t ? -1 : 1; } // toward the net
 static int members(const Volley *g, const Match *m, int t) { int n = 0; for (int p = 0; p < MAXP; p++) n += m->here[p] && g->side[p] == t; return n; }
@@ -267,6 +272,7 @@ static void hit(Volley *g, Match *m, int p, int back) {
     g->hits++; g->rally++;
     g->last = p; g->credit[t] = p; g->fast = 0; g->served = 0; g->since = m->tick; g->flying = 0;
     if (s->swing > REST) s->swing = REST; // the swing is spent
+    s->missed = 0;
     for (int q = 0; q < MAXP; q++) g->seen[q] = 0;
     if (!air) { // on the snow: the ball meets the hands, by the body
         int dx = b->x - s->x, dd = b->d - s->d, e = (int)isqrt(dist2(dx, dd));
@@ -336,9 +342,10 @@ static int block(Volley *g, Match *m) {
 static void move(Volley *g, Match *m, int p) {
     Player *s = &g->s[p];
     int t = g->side[p], btn = m->held[p], serving = g->phase == SERVE && p == g->server, began = 0;
-    int queued = 0;
-    if (s->swing > 0) s->swing--;
-    else if (s->swing < 0 && !++s->swing) queued = 1; // the rest of a swing is over: the A pressed during it swings now (0152 fixer, round 2)
+    if (s->missed) s->missed--;
+    if (s->swing > 0 && --s->swing == REST) { if (s->missed) s->swing = -MISSREST; s->missed = AGAIN; } // a swing that touched nothing (hit() sets REST itself): the plain rest, but
+                                                                  // a second miss soon after the first: the long rest, swing < 0 counts it up (0157: no mashing; one early A and a quick retry stay fine)
+    else if (s->swing < 0) s->swing++;
     s->moving = 0;
     if (g->phase != POINT) {
         int dx = !!(btn & BTN_RIGHT) - !!(btn & BTN_LEFT), dd = !!(btn & BTN_DOWN) - !!(btn & BTN_UP), run = dx && dd ? 181 : 256;
@@ -366,12 +373,11 @@ static void move(Volley *g, Match *m, int p) {
             s->moving = dx || dd;
             if (dx) s->flip = dx < 0;
         }
-        if (g->phase == RALLY && m->pressed[p] & BTN_A && !s->swing && !queued) { // a swing, at once. Pressed lag frames ago: the whole swing from now on, and step() also
+        if (g->phase == RALLY && m->pressed[p] & BTN_A && !s->swing) { // a swing, at once. Pressed lag frames ago: the whole swing from now on, and step() also
             s->swing = SWING + REST;                                                // looks back at the frames since it was pressed (seen[]): lag frames more than on a quick link (0154)
             sfx(m, SFX_WHOOSH, p);
-        } else if (g->phase == RALLY && m->pressed[p] & BTN_A && s->swing > 0 && s->swing <= REST) s->swing = -s->swing; // in the rest: it waits (swing < 0) and swings when the rest is over
-        if (queued && g->phase == RALLY) { s->swing = SWING + REST; sfx(m, SFX_WHOOSH, p); }
-        else if (queued) s->swing = 0;
+        } // an A during a swing or its rest does nothing (0157: before, one in the rest waited for it, so mashing A swung all the time)
+        if (g->phase != RALLY && s->swing < 0) s->swing = 0;
     } else s->vx = s->vd = 0;
     s->x += s->vx; s->d += s->vd;
     int lo = t ? (NET + 8) * ONE : 4 * ONE, hi = t ? (W - 4) * ONE : (NET - 8) * ONE; // 4 in from the side lines: the far and near corners stay on the screen
@@ -487,11 +493,15 @@ static void step(void *state, Match *m) {
                 if (!m->here[p] || !may_touch(g, m, p, m->tick)) continue;
                 Player *s = &g->s[p];
                 int reach = in_reach_lag(g, s, &g->b, m->lag[p]), swinging = s->swing > REST, then = 0;
-                if (swinging && m->pressed[p] & BTN_A) for (int k = clampi(m->lag[p], 0, PAST - 1); k > 0 && !then; k--) if (g->seen[p] >> (k - 1) & 1) then = k; // it could have touched it since A was pressed: the first frame it could
+                if (swinging && m->pressed[p] & BTN_A) {
+                    int lag = clampi(m->lag[p], 0, PAST - 1), grace = m->cpus >> p & 1 ? 0 : GRACE;
+                    for (int k = lag; k > 0 && !then; k--) if (g->seen[p] >> (k - 1) & 1) then = k; // it could have touched it since A was pressed: the first frame it could
+                    for (int k = lag + 1; k <= lag + grace && k < PAST && !then; k++) if (g->seen[p] >> (k - 1) & 1) then = k; // else a person's A a little late: the last frame before it (0157)
+                }
                 if ((reach && swinging) || then) { int64_t e = hands(s, then ? &g->past[(m->tick - then) & (PAST - 1)] : &g->b); if (best < 0 || e < bd) { best = p; bd = e; back = then; } }
-                else if (reach && !swinging) g->seen[p] |= 1 << 8; // (becomes bit 0 below)
+                else if (reach && !s->swing) g->seen[p] |= 1 << PAST; // (becomes bit 0 below). Not while swinging or resting (0157: no mashing)
             }
-            for (int p = 0; p < MAXP; p++) g->seen[p] = (g->seen[p] >> 8 & 1) | (g->seen[p] & 0x7F) << 1; // one frame older (8 frames kept)
+            for (int p = 0; p < MAXP; p++) g->seen[p] = (g->seen[p] >> PAST & 1) | (g->seen[p] & ((1 << (PAST - 1)) - 1)) << 1; // one frame older (PAST frames kept)
             if (best >= 0) hit(g, m, best, back);
             for (int q = 0; q < MAXP; q++) { // A from who touched it last, by the ball: a friend must take it
                 const Player *s = &g->s[q];
@@ -624,9 +634,13 @@ static void crosshair(int x, int d, int c) { // a spiker's crosshair on the othe
         rect(mx - 11, my + o, 6, 1, cc); rect(mx + 6, my + o, 6, 1, cc); rect(mx, my - 7 + o, 1, 5, cc); rect(mx, my + 3 + o, 1, 5, cc); }
     rect(mx - 1, my - 1, 3, 3, RGB(248, 248, 252));
 }
-// Could the side that has the ball spike what comes down now (their side touched it once or twice, it comes down by the net)? It glows at the top
+// Could the side that has the ball spike what comes down now (their side touched it once or twice, it comes down by the net)? Then the hint says to jump (the gold glow is smash_now(), 0157)
 static int spikeable(const Volley *g, const Ball *l) {
     return g->phase == RALLY && g->touches >= 1 && g->touches <= 2 && ours(g->on, g->b.x) && ours(g->on, l->x) && abs(l->x - NET * ONE) <= SPIKEX * ONE;
+}
+static int smash_now(const Volley *g, const Match *m) { // someone in the air by the net who could spike is at the top of the jump (|vz| <= PERFECT, as hit() judges a Smash)
+    for (int p = 0; p < MAXP; p++) { int vz; if (m->here[p] && aiming(g, m, p) && (jump_z(g->s[p].jump, &vz), abs(vz) <= PERFECT)) return 1; }
+    return 0;
 }
 static void meter(const Volley *g) { // the serve meter next to the server, on the court side: the red box and the marker
     const Player *s = &g->s[g->server];
@@ -681,7 +695,7 @@ static void draw(const void *state, const Match *m, int me) {
             if (age >= 12) draw_ball(lx, ly - BR + 2);
         } else if (by >= 20) {
             if (g->phase == RALLY && g->fast) for (int k = 3; k > 0; k--) disc(bx - b->vx * k * 2 / ONE, by + b->vz * k * 2 / ONE, BR - k, BR - k, RGB(200, 220, 248)); // a fast ball's trail
-            if (spikeable(g, &l) && abs(b->vz) <= 2 * G) disc(bx, by, BR + 2, BR + 2, RGB(248, 224, 48)); // at the top of a ball you can spike: jump now
+            if (smash_now(g, m)) disc(bx, by, BR + 2, BR + 2, RGB(248, 224, 48)); // someone who could spike it is at the top of their jump: A now is a Smash (0157: was the top of the ball's flight)
             draw_ball(bx, by);
         }
     }

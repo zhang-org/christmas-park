@@ -288,6 +288,7 @@ static void review_shots(void) { // Adam's answers to the review of 0145 (2026-1
     int fort = named("Snow Fort");
     open_room(4, fort); crowd = 5; { Row row = { .present = 31 }; row.in[4] = ALYSSA; room_step(r, &row); } play(40, 0, 0); see(0); // the picker's cabinet menu: "NAME joined!" under its top box
     r->picking = 3; r->game = PARTY; see(0); r->picking = 0; r->game = fort; // Party Mode's settings box too
+    r->picking = 3; r->game = named("Curling"); r->setup = 1; see(0); r->pick = 1; r->team_mode = 2; see(0); r->picking = r->setup = r->pick = 0; r->game = fort; // 0157: Curling's Setup (stones, teams)
     ui_browse = fort; ui_browse_tab = TAB_ALL; net.seat = 1; see(1); ui_browse = -1; // someone watching
     crowd = 2; mode = NEAR; room_start(r, 7, 0); play(60, 0, 0); add_cpus(2, 8); play(2, 0, 0); // CPUs close together near the cabinet: close ones share a tag, "CPU x2"
     r->walk[0] = (Walker){ .cx = 15, .cy = 19, .face = FACE_UP }; r->walk[2] = (Walker){ .cx = 14, .cy = 18, .face = FACE_RIGHT }; r->walk[3] = (Walker){ .cx = 15, .cy = 18, .face = FACE_RIGHT, .left = 90 };
