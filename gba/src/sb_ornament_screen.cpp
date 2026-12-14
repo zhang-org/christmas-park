@@ -394,6 +394,21 @@ namespace sb
                             }
                         }
 
+                        // Too wide for the panel ("Cross-country 999", decision 0159): the score without its mode's
+                        // name, so 4 or 5 digits fit too.
+                        if(text_width(best) > TEXT_MAX_W)
+                        {
+                            for(int c = 0; c < best.size(); ++c)
+                            {
+                                if(best[c] == ' ')
+                                {
+                                    bn::string<40> value(best.data() + c + 1, best.size() - c - 1);
+                                    best = value;
+                                    break;
+                                }
+                            }
+                        }
+
                         _want(LINE_BEST, best_by, text_color::DARK, Y_BEST);
                         _want(LINE_BEST2, best, text_color::RED, Y_BEST2);
                     }

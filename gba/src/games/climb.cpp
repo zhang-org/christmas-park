@@ -2944,7 +2944,7 @@ namespace
         { sb::KEY_DPAD, "", "Move" }, { 0, "", "out one side," }, { 0, "", "in the other" },
     };
     constexpr sb::controls_label PLATFORM_LABELS[] = {
-        { 0, "Box", "big jump" }, { 0, "Cracked", "1 jump only" },
+        { 0, "Box", "big jump" }, { 0, "Cracked", "1 jump" },
     };
     constexpr sb::controls_label PAUSE_LABELS[] = {
         { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },

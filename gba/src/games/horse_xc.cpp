@@ -578,7 +578,7 @@ namespace sb::horse
     {
         if(_hud_visible)
         {
-            _new_best.update(_score, 0, -48);
+            _new_best.update(_score, 0, -62);     // (over the banner plate at horse_ride.h banner::Y)
         }
 
         if(_score != _shown_score)

@@ -1847,7 +1847,7 @@ namespace
             _shark_visit_t = 0;
             _shark_py = shadow_level();
             ++_sharks;
-            hint("A shark's shadow! It's coming", 170);
+            hint("Shark shadow! It's coming", 170);
             BN_LOG("fishing: shark shadow side ", _shark_side, " hook ", _hook_x.integer(), ",", bait_py());
             SB_EV("fishing shark shadow side ", _shark_side, " chain ", _chain.size(), " cast ", _casts);
         }
@@ -4444,7 +4444,7 @@ namespace
             }
             else if(k >= 60)
             {
-                text = "Let go: stop";
+                text = "Let go";
                 text_ly = 8;
             }
             else if(k >= 25)
@@ -4532,7 +4532,7 @@ namespace
 
             if(kk < shadow_frames)
             {
-                text = "Its shadow...";
+                text = "Shadow...";
                 text_ly = 8;
             }
             else if(kk >= intro && k < lock)
