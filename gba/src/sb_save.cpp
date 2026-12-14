@@ -122,7 +122,7 @@ namespace sb
             return sum;
         }
 
-        // The tag's first 7 letters ("SNOWBRY"), whatever the version.
+        // The tag's first 7 letters ("SNOWBRY", from the old name Snowberry), whatever the version. Never change them.
         bool snowberry_tag(const char* tag)
         {
             for(int i = 0; i < 7; ++i)

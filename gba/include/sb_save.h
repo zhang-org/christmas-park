@@ -61,7 +61,7 @@ namespace sb
     namespace record_slot
     {
         constexpr int PINGPONG_FIRST = 0;       // 0-2   Ping Pong: the most wins per level (win tally leader)
-        constexpr int SLED_FIRST = 3;           // 3-5   unused since stage 4 (Snow Dash levels keep no score: 0030).
+        constexpr int SLED_FIRST = 3;           // 3-5   unused since decision 0030 (Snow Dash levels keep no score).
         //                                               Old saves may still hold level scores there: a new user
         //                                               clears them first (see 0030)
         //                                         6-8   retired (Pony Gallop): never reuse
@@ -165,7 +165,7 @@ namespace sb
     bool record_win(int tally, int level, int character);
 
     // Only counts the win (saved) and returns the new count (0 if out of range): the leader slot is the caller's
-    // job. Use record_win() instead.
+    // job. Use record_win() instead (decision 0017); no code calls add_win() now.
     int add_win(int tally, int level, int character);
 
     // One person's wins on a level (0..win_tally_max).

@@ -988,7 +988,7 @@ namespace
         bool _king_left = true;         // facing left (he swims in from the right)
         int _king_frame = 0;
         bool _king_fast = false;        // he has been caught before: holding A speeds the cutscene up
-        int _flash = 0;                 // a white flash fading out (frames left of FLASH_FRAMES)
+        int _flash = 0;                 // a white flash fading out (frames left of _flash_frames)
         int _flash_frames = 1;
         bn::fixed _rays_alpha;
         int _helper_x = 0;
