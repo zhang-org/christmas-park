@@ -120,6 +120,7 @@ In each topic the list goes oldest to newest. **Read first** names the files tha
 - [0121](0121-settings-visible.md) Settings visible (replaces "Recents tab on" in 0115) -> [0126](0126-main-menu-scroll-bar.md) (all five icons with a scroll bar; replaces 0121).
 - [0131](0131-gift-settings-per-miyoo.md) The gift's settings win once per Miyoo and card version -> [0135](0135-loading-keeps-wifi-and-ssh.md) (loading keeps Wi-Fi and SSH; changes one detail of 0131).
 - [0151](0151-saved-wifi.md) The Miyoo remembers Wi-Fi networks.
+- [0161](0161-load-over-wifi-same-as-sd-card.md) Gift Miyoos keep Wi-Fi and SSH on; loading over Wi-Fi (`reset-miyoo.sh`) gives the same Miyoo as an SD card made with `make-card --ssh`.
 
 **Read first:** all of these except 0121 still apply. The how-to is [docs/miyoo-setup.md](../miyoo-setup.md).
 

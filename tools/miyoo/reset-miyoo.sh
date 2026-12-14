@@ -2,20 +2,20 @@
 # Makes a Miyoo that is on Wi-Fi with SSH on exactly like a new gift card, over SSH, without taking its card out.
 #
 # Usage: tools/miyoo/reset-miyoo.sh <card image> <Miyoo address> [--backup <folder>] [--dry-run] [--no-wait]
-#   <card image>   an EMPTY folder made by make-card.sh first, for example:
-#                  tools/miyoo/make-card.sh "Onion OS Setup" /tmp/card --rom gba/christmas_park.gba --multiplayer multiplayer/park/build/card/ChristmasPark
+#   <card image>   an EMPTY folder made by make-card.sh --ssh first, for example:
+#                  tools/miyoo/make-card.sh "Onion OS Setup" /tmp/card --rom gba/christmas_park.gba --multiplayer multiplayer/park/build/card/ChristmasPark --ssh
 #   --backup DIR   where the Miyoo's saves and settings go first (default ~/Downloads/Miyoo/backups)
 #   --dry-run      only say what would change
-#   --no-wait      don't wait for it to be switched off and on (the gift's settings apply at its next start)
+#   --no-wait      don't wait for it to be switched off and on
 #   At the end it asks you to switch the Miyoo off and on (POWER): `reboot` over SSH switches a Miyoo Mini Plus OFF,
 #   even plugged in. It waits for it to come back on Wi-Fi and checks the gift's settings and Wi-Fi.
 #
-# Afterwards every file on the card is the image's, and nothing else is on it (old saves, records, save states, play
-# times, old ChristmasPark_v* folders, logs, screenshots), EXCEPT what keeps it reachable (decision 0135, never cut a
-# Miyoo off): Onion's SSH and network settings, the Wi-Fi networks Christmas Park remembers, Onion's per-Miyoo settings
-# file (christmas_park_settings.sh puts the gift's settings in it at the next start, keeping Wi-Fi on) and the swap file
-# in use (cachefile). Wi-Fi passwords Onion saved (/appconfigs, the Miyoo's own memory) are never on the card.
-# A gift Miyoo still has SSH on and the networks it knows: see docs/miyoo-setup.md, "Reset a Miyoo over Wi-Fi".
+# The same Miyoo as an SD card made by make-card.sh --ssh (decision 0161): every file on the card becomes the image's and
+# nothing else stays (saves, records, save states, play times, old ChristmasPark_v* folders, logs, screenshots, Onion's
+# settings for this Miyoo, the theme's working copies), so its next start is a new card's first start. The only
+# exceptions are what a card can't hold: the swap file in use (cachefile), the two files Onion mounts while it runs,
+# this Miyoo's SSH key, and the Wi-Fi networks Christmas Park remembers (dropping them could make it forget a network).
+# Wi-Fi passwords Onion saved are in the Miyoo's own memory (/appconfigs), on no card: both ways keep them.
 # Onion's login is onion/onion (multiplayer/park/device/ask).
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -40,6 +40,7 @@ for F in .tmp_update/runtime.sh .tmp_update/config/christmas_park/card Roms/GBA/
   [ -e "$IMG/$F" ] || die "'$IMG' is not a card made by make-card.sh: $F is missing."
 done
 [ -z "$(ls "$IMG/ChristmasPark" 2>/dev/null | grep -i '^who\.txt')" ] || die "the image has a Miyoo's saves in it (who.txt)."
+[ -f "$IMG/.tmp_update/config/.sshState" ] && grep -q '"wifi":[[:space:]]*1' "$IMG/system.json" || die "make the image with make-card.sh --ssh: without Wi-Fi and SSH on, this Miyoo couldn't be reached again."
 
 ASK="$HERE/../../multiplayer/park/device/ask"
 KNOWN="$HOME/.ssh/miyoo_known_hosts"
@@ -51,16 +52,13 @@ run() {  # run a command on the Miyoo; stdin goes through
 WORK="$(mktemp -d)" && [ -d "$WORK" ] || die "no temporary folder."
 trap 'rm -rf "${WORK:?}"' EXIT
 
-# What stays as the Miyoo has it (paths on the card, regular expressions)
+# What stays as the Miyoo has it (paths on the card, regular expressions). Only what a card made by make-card --ssh can't
+# hold: everything else is the image's, so this Miyoo starts like one given that SD card (decision 0161).
 cat > "$WORK/keep" <<'LIST'
 ^cachefile$
 ^miyoo/app/MainUI$
 ^RetroArch/retroarch$
-^\.tmp_update/config/(\.sshState|\.authsshState|\.password\.txt|passwd|group|\.net_service_restart\.json|\.hotspotState_?|\.keepServicesAlive_?|bftpd\.conf|bftpdauth\.conf|smb\.conf|hostapd\.conf|hotspot_wpa_supplicant\.conf|dnsmasq\.conf|dhcp\.leases|\.ntpState_?|\.httpState_?|\.ftpState_?|\.authftpState|\.authhttpState|\.smbdState_?|\.telnetState_?)$
 ^\.tmp_update/etc/dropbear/
-^miyoo/app/(lang|lang_backup|skin)/
-^Themes/[^/]+/icons_before/
-^Themes/[^/]+/skin/\.batt-perc\.png$
 ^Saves/CurrentProfile/christmas_park_wifi/
 LIST
 keepf() { awk -F'\t' 'NR == FNR { p[++n] = $0; next } { for (i = 1; i <= n; i++) if ($1 ~ p[i]) next; print }' "$WORK/keep" "${1:--}"; }
@@ -69,9 +67,7 @@ nfc() { python3 -c 'import sys, unicodedata; [sys.stdout.write(unicodedata.norma
 say "Miyoo $HOST:"
 ID="$(run '/mnt/SDCARD/.tmp_update/bin/read_uuid 2>/dev/null')" || die "no answer over SSH from $HOST (on Wi-Fi, SSH on in Onion's Network settings?)."
 [ -n "$ID" ] || die "$HOST answers, but is it a Miyoo with Onion? (no read_uuid)"
-printf '^\\.tmp_update/config/system/%s\\.json$\n' "$ID" >> "$WORK/keep"   # its own settings file (another Miyoo's goes)
-WIFI="$(run 'grep -o "\"wifi\":[[:space:]]*[0-9]*" /mnt/SDCARD/system.json | grep -o "[0-9]*$"')"
-say "  id $ID, Wi-Fi in its settings: ${WIFI:-?}"
+say "  id $ID"
 
 # 1. Back up what a reset takes away that a person made: saves, records, settings
 if [ "$DRY" = 0 ]; then
@@ -96,7 +92,8 @@ while IFS= read -r P; do grep -qxF "$(printf '%s' "$P" | tr 'A-Z' 'a-z')" "$WORK
 keepf "$WORK/want" | comm -23 - <(keepf "$WORK/there") | cut -f1 > "$WORK/send"
 say "  to delete: $(wc -l < "$WORK/delete" | tr -d ' ') files; to copy: $(wc -l < "$WORK/send" | tr -d ' ') files ($(cd "$IMG" && tr '\n' '\0' < "$WORK/send" | xargs -0 cat 2>/dev/null | wc -c | awk '{ printf "%d", $1 / 1048576 }') MB)"
 # Onion's own programs must be the same Onion: replacing them while it runs isn't safe
-ONION="$(cat "$WORK/send" "$WORK/delete" | grep -E '^(\.tmp_update/(bin|lib|script|res|cores)/|miyoo/|RetroArch/[^/]*$)' | head -n 5)"
+# (the theme's copies in miyoo/app/lang, lang_backup and skin are Onion's ThemeSwitcher's: it makes them again at the next start)
+ONION="$(cat "$WORK/send" "$WORK/delete" | grep -E '^(\.tmp_update/(bin|lib|script|res|cores)/|miyoo/|RetroArch/[^/]*$)' | grep -Ev '^miyoo/app/(lang|lang_backup|skin)/' | head -n 5)"
 if [ "$DRY" = 1 ]; then
   say "  would delete:"; sed 's/^/    /' "$WORK/delete" | cat
   say "  would copy:";   sed 's/^/    /' "$WORK/send" | cat
@@ -124,19 +121,18 @@ while IFS= read -r D; do
   grep -qxF "$(printf '%s' "$D" | tr 'A-Z' 'a-z')" "$WORK/want_dirs" || printf '%s\n' "$D"
 done < "$WORK/there_dirs" | tr '\n' '\0' | run 'cd /mnt/SDCARD && xargs -0 rmdir 2>/dev/null; true'
 # Wi-Fi stays as the Miyoo had it; the gift's settings apply again at the next start (christmas_park_settings.sh)
-[ -z "$WIFI" ] || run "sed -i 's/\(\"wifi\":[[:space:]]*\)[0-9]*/\1$WIFI/' /mnt/SDCARD/system.json"
 run 'rm -f /mnt/SDCARD/.tmp_update/config/christmas_park/done-*; sync' || die "could not finish."
 
 # 4. Check
 say "  checking ..."
 run 'cd /mnt/SDCARD && find . -type f -print0 | xargs -0 md5sum' | sed 's|  \./|  |' | awk '{ h = $1; sub(/^[^ ]+  /, ""); print $0 "\t" h }' | nfc | sort > "$WORK/after"
-keepf "$WORK/after" | grep -v '^system\.json	' > "$WORK/a"
-keepf "$WORK/want" | grep -v '^system\.json	' > "$WORK/w"
+keepf "$WORK/after" > "$WORK/a"
+keepf "$WORK/want" > "$WORK/w"
 if ! cmp -s "$WORK/a" "$WORK/w"; then
   say "  DIFFERENT:"; diff "$WORK/w" "$WORK/a" | head -n 20
   die "the card is not like the image. Run this again; if it happens twice, make the card on a computer."
 fi
-say "  every file is the image's ($(wc -l < "$WORK/w" | tr -d ' ') files), plus its SSH, network and Wi-Fi settings."
+say "  every file is the image's ($(wc -l < "$WORK/w" | tr -d ' ') files), like an SD card made with make-card --ssh, plus its swap file, SSH key and remembered networks."
 
 # 5. The person switches it off and on (`reboot` would switch it off for good), so the gift's settings apply now
 if [ "$REBOOT" = 1 ]; then
