@@ -102,6 +102,7 @@ namespace sb
         {
             ANY_TIME,
             BEFORE_MALONG,      // until Ma Long is beaten
+            BEFORE_PADDLE,      // until Bo has the golden paddle (progress::malong_cheered(), decision 0159)
             PLAIN_SNOWMAN,      // until Aiden's snowman wears something (decision 0112)
             WITH_BELLS,         // once the pony has her jingle bells (decision 0113)
         };
@@ -151,7 +152,7 @@ namespace sb
             { chr::CHENG, only(chr::LILLIAN), { "Move it, Lillian!", "" } },
             { chr::CHENG, only(chr::LILLIAN), { "Ugh, you again? Move!", "" } },
             { chr::CHENG, only(chr::BO), { "What now, Bo?", "" } },
-            { chr::CHENG, only(chr::BO), { "Mom said share the paddle!", "" } },
+            { chr::CHENG, only(chr::BO), { "Mom said share the paddle!", "" }, 0, say_when::BEFORE_PADDLE },
             { chr::CHENG, only(chr::BO), { "Not now, little bro!", "" } },
             { chr::CHENG, OTHERS, { "Huff... puff...", "" } },
             { chr::CHENG, OTHERS, { "Phew! Need... water...", "" } },
@@ -255,6 +256,25 @@ namespace sb
             { 0, "Click A on the tree to check", "your progress!" },
             { 1, "It's a big park, so hold B", "to run. Have fun!" },
         };
+
+        // Playing as Adam or Charly, the other one is the only guide, and he's deadpan all the way (decision 0159): the
+        // same intro without the warm bits (and no name in front). The hints stay the same.
+        bool playing_a_guide()
+        {
+            return player_character() == chr::ADAM || player_character() == chr::CHARLY;
+        }
+
+        constexpr guide_line intro_lines_brother[] = {
+            { 0, "Oh. It's you. Fine.", "Welcome to Christmas Park." },
+            { 1, "Our tree is a bit barren.", "You could fix that. I guess." },
+            { 0, "Every game in the park wins", "you an ornament. 7 in total." },
+            { 1, "Beat Easy for Bronze, Medium", "for Silver and Hard for Gold." },
+            { 0, "Oh, and we lost 10 presents.", "They're all around the park." },
+            { 1, "Get all 7 Golds and find all", "10 presents to finish our tree." },
+            { 0, "Click A on the tree to check", "your progress." },
+            { 1, "It's a big park, so hold B", "to run. Or don't. Whatever." },
+        };
+        static_assert(sizeof(intro_lines_brother) == sizeof(intro_lines));
 
         constexpr int max_npcs = world_npc_spot_count + 2;
 
@@ -496,7 +516,7 @@ namespace sb
             { chr::AIDEN, ANYONE, { "Hey! A sneak attack?!", "I'll get you back!" } },
             { chr::AIDEN, KIDS, { "My snowman's going to", "get you, [n]!" } },
             { chr::AIDEN, ANYONE, { "...", "" } },
-            { chr::ALYSSA, KIDS, { "Hey, stop that, [n].", "I'm telling mom!" } },
+            { chr::ALYSSA, KIDS, { "Hey, stop that, [n].", "I'm telling Mom!" } },
             { chr::ALYSSA, KIDS, { "[n]! I'm trying to", "ride here!" } },
             { chr::ALYSSA, KIDS, { "MOOOM! [n] hit me!", "" } },
             { chr::ALYSSA, KIDS, { "No more pony rides", "for you, [n]!" } },
@@ -750,6 +770,11 @@ namespace sb
                 return false;
             }
 
+            if(l.when == say_when::BEFORE_PADDLE && progress::malong_cheered())
+            {
+                return false;
+            }
+
             if(l.when == say_when::WITH_BELLS && ! progress::bells_unlocked())
             {
                 return false;
@@ -944,7 +969,8 @@ namespace sb
         // tree (play_ending() marks the ending as seen).
         action start_ending(const bn::string_view& first, const bn::string_view& second)
         {
-            message(first, "All 7 Golds and every present!", "You did it! What a tree!");
+            playing_a_guide() ? message(first, "All 7 Golds and every present.", "You did it. Nice tree, I guess.")
+                              : message(first, "All 7 Golds and every present!", "You did it! What a tree!");
             message(second, "It just needs one more thing:", "the golden star! Come on!");
             return action::ENDING;
         }
@@ -6401,6 +6427,16 @@ namespace sb
 
             // The intro's lines, the first with the player's name in front ("Hi Ella! Welcome to").
             auto tell_intro = [&]() {
+                if(playing_a_guide())
+                {
+                    for(const guide_line& line : intro_lines_brother)
+                    {
+                        say(line.guide, line.line1, line.line2);
+                    }
+
+                    return;
+                }
+
                 for(const guide_line& line : intro_lines)
                 {
                     if(&line == intro_lines)
@@ -6467,7 +6503,8 @@ namespace sb
 
             // Every ornament is Gold, but there are presents left to find (guide g starts).
             auto nearly_done = [&](int g) {
-                say(g, "All 7 ornaments are Gold!", "Our tree is nearly done!");
+                playing_a_guide() ? say(g, "All 7 ornaments are Gold.", "Huh. The tree's nearly done.")
+                                  : say(g, "All 7 ornaments are Gold!", "Our tree is nearly done!");
                 say(1 - g, presents_left_text(), progress::presents_left() == 1 ? "Find it and the star goes up!" :
                                                                                   "Find them and the star goes up!");
             };
@@ -6484,11 +6521,12 @@ namespace sb
                     int old_tier = progress::awarded_tier(game_id);
                     int tier = progress::earned_tier(game_id);
                     const char* title = game(game_id).title;
-                    bn::string<48> line1("Wow, you earned the ");
+                    bool deadpan = playing_a_guide();
+                    bn::string<48> line1(deadpan ? "Fine. You earned the " : "Wow, you earned the ");
                     line1.append(progress::tier_name(tier));
                     bn::string<48> line2("ornament for ");
                     line2.append(title);
-                    line2.append("!");
+                    line2.append(deadpan ? "." : "!");
                     say(first, line1, line2);
 
                     // The ornament rises over your head, like a found treasure ...
@@ -6525,7 +6563,8 @@ namespace sb
                     }
 
                     twinkle.set_visible(false);
-                    say(1 - first, "Here it is! We'll hang it", "on the tree right away!");
+                    deadpan ? say(1 - first, "Here. I'll hang it on the", "tree. Don't touch it.")
+                            : say(1 - first, "Here it is! We'll hang it", "on the tree right away!");
 
                     // ... and flies to its hook on the tree. When the tree is off the screen (a handover at a
                     // doormat across town) the camera follows it there, shows it landing with a twinkle and pans
@@ -6616,8 +6655,8 @@ namespace sb
                     if(tier == progress::TIER_GOLD)
                     {
                         bn::string<48> done(title);
-                        done.append("! Amazing!");
-                        say(first, "That's Gold! You mastered", done);
+                        done.append(deadpan ? ". Okay. Wow." : "! Amazing!");
+                        say(first, deadpan ? "That's Gold. You mastered" : "That's Gold! You mastered", done);
 
                         if(const char* mode = progress::gold_opens(game_id))
                         {
@@ -6739,8 +6778,15 @@ namespace sb
                         { "Your first ornament is the", "best one. Go and get it!" },
                         { "The tree's all ready for", "your first ornament!" },
                     };
+                    constexpr const char* none_yet_brother[][2] = {
+                        { "No ornaments yet? Easy fix:", "go and play some games." },
+                        { "No ornaments yet? Pick any", "game. You made them all." },
+                        { "Zero ornaments. Cool.", "Very festive." },
+                        { "The tree's still bare.", "That's on you." },
+                    };
                     static int last_none = -1;
-                    const char* const* line = none_yet[pick_line(4, last_none)];
+                    int which = pick_line(4, last_none);
+                    const char* const* line = playing_a_guide() ? none_yet_brother[which] : none_yet[which];
                     say(g, line[0], line[1]);
                     say(other, "Try Jingle Flap at the Roost,", "or Snow Dash on the mountain!");
                 }
@@ -6764,7 +6810,7 @@ namespace sb
                                                  (before == progress::TIER_NONE ? "Medium and Hard are open in" : "Hard is open now in") :
                                                  "Medium is open now in");
                             bn::string<48> line2(game(gi).title);
-                            line2.append(". Go for it!");
+                            line2.append(playing_a_guide() ? ". Go on, then." : ". Go for it!");
                             say(g, line1, line2);
                             told = true;
                         }
@@ -6782,8 +6828,11 @@ namespace sb
                     where.append("!");
                     constexpr const char* cheers[] = { "We know you can do it!", "You've got this!", "Have fun out there!",
                                                        "Come tell us how it goes!" };
+                    constexpr const char* cheers_brother[] = { "Try not to embarrass me.", "Good luck. You'll need it.",
+                                                               "I'll be here. Not waiting.", "Tell me how it goes. Or don't." };
                     static int last_cheer = -1;
-                    say(told ? g : other, where, cheers[pick_line(4, last_cheer)]);
+                    int cheer = pick_line(4, last_cheer);
+                    say(told ? g : other, where, playing_a_guide() ? cheers_brother[cheer] : cheers[cheer]);
 
                     // (A box of its own: next to "It's at the ..." it sounded as if the presents were there.)
                     if(progress::presents_left() > 0)
@@ -6816,8 +6865,11 @@ namespace sb
                     all.append(to_text(progress::PRESENT_COUNT));
                     all.append(" presents found!");
                     constexpr const char* praise[] = { "You're a present detective!", "You saved Christmas!", "One for everybody!" };
+                    constexpr const char* praise_brother[] = { "Congrats. You found boxes.", "Christmas is saved. Yay.",
+                                                               "One for everybody. Even me." };
                     static int last_praise = -1;
-                    say(g, all, praise[pick_line(3, last_praise)]);
+                    int which = pick_line(3, last_praise);
+                    say(g, all, playing_a_guide() ? praise_brother[which] : praise[which]);
                 }
                 else
                 {
@@ -6877,12 +6929,30 @@ namespace sb
                     "You need help.",                   // Snow Fort
                 };
 
+                // (Deadpan for Adam and Charly, decision 0159; Bo's own Ping Pong has Cheng watching.)
+                constexpr const char* favourite_lines_brother[GAME_COUNT] = {
+                    "The reindeer are tired.",          // Jingle Flap
+                    "Bo is so proud.",                  // Ping Pong
+                    "How's your butt?",                 // Snow Dash
+                    "Up to the stars. Sure.",           // Gingerbread Jump
+                    "You smell like it.",               // Ice Fishing
+                    "The pony needs a nap.",            // Winter Derby
+                    "You need help.",                   // Snow Fort
+                };
+
                 if(int most = most_played_game(); most >= 0)
                 {
                     bn::string<48> line1("Most played: ");
                     line1.append(game(most).title);
                     line1.append("!");
-                    say(other, line1, favourite_lines[most]);
+                    const char* comment = playing_a_guide() ? favourite_lines_brother[most] : favourite_lines[most];
+
+                    if(most == GAME_PINGPONG && player_character() == chr::BO)
+                    {
+                        comment = "Cheng's still in shock.";
+                    }
+
+                    say(other, line1, comment);
                 }
                 else
                 {
@@ -6918,10 +6988,27 @@ namespace sb
                 say(g, line1, line2);
 
                 // Is it yours? ("... by Ella": the record text ends with the holder's name.)
-                bn::string_view me(character_name(player_character()));
-                bool mine = record.size() > me.size() + 1 &&
-                            bn::string_view(record).substr(record.size() - me.size()) == me &&
-                            record[record.size() - me.size() - 1] == ' ';
+                auto held_by = [&](int character) {
+                    bn::string_view name(character_name(character));
+                    return record.size() > name.size() + 1 &&
+                           bn::string_view(record).substr(record.size() - name.size()) == name &&
+                           record[record.size() - name.size() - 1] == ' ';
+                };
+                bool mine = held_by(player_character());
+
+                // A guide's own record (not yours): he says it's his (decision 0159), whichever guide said the record.
+                if(! mine)
+                {
+                    for(int h = 0; h < 2; ++h)
+                    {
+                        if(guides[h] && held_by(guides[h]->character))
+                        {
+                            say(h, "That's MY record.", "Good luck. Really.");
+                            return;
+                        }
+                    }
+                }
+
                 constexpr const char* mine_lines[6][2] = {
                     { "That's YOU! Show-off!", "Ha ha, just kidding. Wow!" },
                     { "Nice! But can you beat", "your own record?" },
@@ -6929,6 +7016,14 @@ namespace sb
                     { "That's you! Go tell", "everyone in the park!" },
                     { "Wow, that's yours!", "Can you teach us?" },
                     { "We tried to beat it.", "We really did." },
+                };
+                constexpr const char* mine_lines_brother[6][2] = {
+                    { "That's yours. Okay.", "Don't let it go to your head." },
+                    { "Nice. But can you beat", "your own record? Probably." },
+                    { "You made the game. You", "hold the record. Shocking." },
+                    { "That's you. Don't go", "telling everyone." },
+                    { "Yours. Don't teach me.", "I don't want to know." },
+                    { "I tried to beat it.", "Once. Then I stopped." },
                 };
                 constexpr const char* other_lines[6][2] = {
                     { "Ooh, beat that and the", "record is yours!" },
@@ -6938,8 +7033,18 @@ namespace sb
                     { "Go for it! We won't", "tell them you're coming." },
                     { "We're rooting for you!", "Don't tell them, though." },
                 };
+                constexpr const char* other_lines_brother[6][2] = {
+                    { "Beat that and the record", "is yours. Whatever." },
+                    { "Think you can do better?", "Prove it." },
+                    { "That one's tough. You'll", "probably beat it anyway." },
+                    { "Your name could go up", "there. If you try." },
+                    { "Go for it. I won't", "tell them you're coming." },
+                    { "Sure, beat it. I don't", "care. Okay, a little." },
+                };
                 static int last_mine = -1, last_other = -1;
-                const char* const* reply = mine ? mine_lines[pick_line(6, last_mine)] : other_lines[pick_line(6, last_other)];
+                bool deadpan = playing_a_guide();
+                const char* const* reply = mine ? (deadpan ? mine_lines_brother : mine_lines)[pick_line(6, last_mine)] :
+                                                  (deadpan ? other_lines_brother : other_lines)[pick_line(6, last_other)];
                 say(other, reply[0], reply[1]);
             };
 
@@ -6956,7 +7061,15 @@ namespace sb
                     { "Good to see you again!", "What are you playing today?" },
                     { "Look at that star!", "You did that!" },
                 };
-                const char* const* greeting = greetings[g_postgame_turn % 6];
+                constexpr const char* greetings_brother[6][2] = {
+                    { "Oh. You again. The tree", "still looks fine. Thanks." },
+                    { "Merry Christmas. I guess.", "" },
+                    { "You made this game.", "Why are you playing it?" },
+                    { "Best tree we've ever had.", "Don't make it weird." },
+                    { "Back again? Don't you", "have homework or something?" },
+                    { "Look at that star.", "Yep. It's a star." },
+                };
+                const char* const* greeting = (playing_a_guide() ? greetings_brother : greetings)[g_postgame_turn % 6];
                 ++g_postgame_turn;
                 say(g, greeting[0], greeting[1]);
                 tell_igloo_news(other);
@@ -6977,8 +7090,15 @@ namespace sb
                         { "Photo time again!", "Everybody say cheese!" },
                         { "Okay! Quick, everyone,", "fix your hair!" },
                     };
+                    constexpr const char* again_brother[][2] = {
+                        { "Again? Fine. Everyone, back", "to the tree for the photo." },
+                        { "You were IN the photo.", "Fine. Everyone, to the tree." },
+                        { "Photo time again.", "Say cheese. Or whatever." },
+                        { "Okay. Quick, everyone,", "fix your hair. You too." },
+                    };
                     static int last_again = -1;
-                    const char* const* line = again[pick_line(4, last_again)];
+                    int which = pick_line(4, last_again);
+                    const char* const* line = playing_a_guide() ? again_brother[which] : again[which];
                     say(other, line[0], line[1]);
                     next = action::ENDING;
                 }
@@ -7211,7 +7331,10 @@ namespace sb
                     int turn = g_aiden_turn++ % 3;
                     const char* const* line = aiden_snowman_lines[turn];      // (Easton too: 0073)
                     bool sister = player_character() == chr::ELLA || player_character() == chr::ALYSSA;
-                    message("Aiden:", turn == 0 && sister ? "Our cat Easton watched! He" : line[0], line[1]);
+                    // (Easton was Adam's cat before he was the Wangs', decision 0159.)
+                    const char* first = turn != 0 ? line[0] : sister ? "Our cat Easton watched! He" :
+                                        playing_a_guide() ? "Your old cat watched! He" : line[0];
+                    message("Aiden:", first, line[1]);
                 }
                 else
                 {
@@ -7304,7 +7427,8 @@ namespace sb
                 bn::string<48> all("ALL ");
                 all.append(count_in_capitals(progress::PRESENT_COUNT));
                 all.append("?! Thanks for finding");
-                message(guide_label(0), all, "our lost presents!");
+                playing_a_guide() ? message(guide_label(0), "You found all the presents.", "Thanks. I guess.")
+                                  : message(guide_label(0), all, "our lost presents!");
 
                 if(progress::pending_handover_game() >= 0)
                 {
@@ -7317,7 +7441,8 @@ namespace sb
                 }
                 else if(progress::ending_seen())
                 {
-                    message(guide_label(1), "Now everyone has a present", "under the tree. Yay!");
+                    message(guide_label(1), "Now everyone has a present", playing_a_guide() ? "under the tree. Yay." :
+                                                                                                    "under the tree. Yay!");
                 }
                 else
                 {
@@ -7672,6 +7797,13 @@ namespace sb
                     fisher_line(n, "...and he's never once", "taken your hook!");
                     fisher_line(n, "You left your secret golden", "bait in the igloo. Here!");
                 }
+                else if(player_character() == chr::LILLIAN)
+                {
+                    // Billy to his sister, who has heard about the King all her life (decision 0159).
+                    fisher_line(n, "Gold at Ice Fishing? Wow!", "Then you're ready. Listen...");
+                    fisher_line(n, "The biggest fish in the", "world! Nobody's caught him.");
+                    fisher_line(n, "Stop laughing. He's real.", "Take my golden bait.");
+                }
                 else
                 {
                     fisher_line(n, "Gold at Ice Fishing? Wow!", "Then you're ready. Listen...");
@@ -8000,7 +8132,14 @@ namespace sb
                     { "...and he wants to play YOU!", "I had to run and tell you!" },
                     { "Go back to the Rec Hall and", "set the Level to Ma Long!" },
                 };
-                pong_walkup("malong_walkup", player_character() == chr::BO ? from_cheng : from_bo, 6);
+                // (Bo to his big brother Cheng, decision 0159: the same, but he can't quite believe it.)
+                constexpr const char* from_bo_to_cheng[6][2] = {
+                    { "YOU won on Hard, Cheng?!", "...Okay. Fine. Good job." },
+                    { from_bo[1][0], from_bo[1][1] }, { from_bo[2][0], from_bo[2][1] }, { from_bo[3][0], from_bo[3][1] },
+                    { from_bo[4][0], from_bo[4][1] }, { from_bo[5][0], from_bo[5][1] },
+                };
+                pong_walkup("malong_walkup", player_character() == chr::BO ? from_cheng :
+                                             player_character() == chr::CHENG ? from_bo_to_cheng : from_bo, 6);
                 progress::set_malong_announced();
             };
 
@@ -8224,7 +8363,7 @@ namespace sb
                     return;
                 }
 
-                // Adam's lines: three before the gift, one after it ("[n]": you).
+                // Ella's lines (Alyssa's when you're Ella): three before the gift, one after it ("[n]": you).
                 constexpr const char* from_ella[4][2] = {
                     { "Gold in the Winter Derby?!", "The pony won't stop bragging." },
                     { "The arena's too small for you", "two now. Try Cross-country!" },
@@ -8491,6 +8630,10 @@ namespace sb
                         if(stood_in)
                         {
                             line("Mind if I fish here?", "Any sign of the King?");     // (right after her own line for Billy)
+                        }
+                        else if(player_character() == chr::LILLIAN)
+                        {
+                            line("You've heard me. The King", "of the Pond is REAL.");     // (decision 0159)
                         }
                         else
                         {

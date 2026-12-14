@@ -65,13 +65,13 @@ In each topic the list goes oldest to newest. **Read first** names the files tha
 ## Living town, characters and dialogue
 
 - Living town: [0039](0039-living-town.md) -> [0048](0048-living-town-2.md) (replaces parts of 0039) -> [0051](0051-living-town-3.md) (replaces parts of 0048) -> [0052](0052-riding-things-and-prints.md) -> [0074](0074-family-idles.md) (family idles) -> [0075](0075-everyone-stays-home.md) (everyone stays home; replaces 0018's stand-in table) -> [0080](0080-walking-speed-handheld-no-friend-counter.md) (walking speed, handheld, no friend counter) -> [0085](0085-walk-run-speed-and-pony.md) (walk 1.5, run 2.8; replaces 0080's speeds).
-- Dialogue: [0071](0071-bo-news-and-howto-a-b.md) (Bo's lines; replaces 0048's) -> [0111](0111-banter-and-tips.md) (banter, tips in their own box; replaces 0048's townsfolk lines) -> [0112](0112-dialogue-audit-fixes.md) (fixes).
+- Dialogue: [0071](0071-bo-news-and-howto-a-b.md) (Bo's lines; replaces 0048's) -> [0111](0111-banter-and-tips.md) (banter, tips in their own box; replaces 0048's townsfolk lines) -> [0112](0112-dialogue-audit-fixes.md) (fixes) -> [0159](0159-relationship-dialogue-and-text-fit.md) (lines that fit the family, deadpan brother guide; plus text-fit fixes in four games and the ornament screen).
 - Cats: [0049](0049-begonia-torbie.md) (Begonia; replaces 0045's), [0073](0073-easton.md) (Easton) -> [0079](0079-cats-round-2.md) (changes 0073) -> [0087](0087-arm-pats-easton-front-quit-scores.md) (changes 0079).
 - Looks: [0028](0028-sprites-from-photos.md) (sprites from photos) -> [0044](0044-cherry-hair-and-glasses.md) (Cherry's hair and glasses) -> [0058](0058-cherry-santa-hat.md) (Cherry's Santa hat; replaces Cheng's hat in 0028) -> [0091](0091-cherry-gives-hats.md) (Cherry gives everyone hats; changes 0058).
 - Character select: [0078](0078-character-select-order.md).
 - Crumb in town: [0102](0102-crumb-in-town-and-ornament.md).
 
-**Read first:** 0075, 0085, 0111, 0112, 0087, 0091, 0078.
+**Read first:** 0075, 0085, 0111, 0112, 0159, 0087, 0091, 0078.
 
 ## Mini games (single player)
 

@@ -5970,7 +5970,7 @@ namespace
             if(_endless)
             {
                 int value = score();
-                _new_best.update(value, 8, -72);    // (in the top row, between the score and the hearts)
+                _new_best.update(value, 20, -72);   // (in the top row, between the score and the hearts: -37..77)
 
                 if(value != _shown_score)
                 {
