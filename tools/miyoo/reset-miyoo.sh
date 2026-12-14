@@ -57,7 +57,6 @@ cat > "$WORK/keep" <<'LIST'
 ^miyoo/app/MainUI$
 ^RetroArch/retroarch$
 ^\.tmp_update/config/(\.sshState|\.authsshState|\.password\.txt|passwd|group|\.net_service_restart\.json|\.hotspotState_?|\.keepServicesAlive_?|bftpd\.conf|bftpdauth\.conf|smb\.conf|hostapd\.conf|hotspot_wpa_supplicant\.conf|dnsmasq\.conf|dhcp\.leases|\.ntpState_?|\.httpState_?|\.ftpState_?|\.authftpState|\.authhttpState|\.smbdState_?|\.telnetState_?)$
-^\.tmp_update/config/system/[^/]+\.json$
 ^\.tmp_update/etc/dropbear/
 ^miyoo/app/(lang|lang_backup|skin)/
 ^Themes/[^/]+/icons_before/
@@ -70,6 +69,7 @@ nfc() { python3 -c 'import sys, unicodedata; [sys.stdout.write(unicodedata.norma
 say "Miyoo $HOST:"
 ID="$(run '/mnt/SDCARD/.tmp_update/bin/read_uuid 2>/dev/null')" || die "no answer over SSH from $HOST (on Wi-Fi, SSH on in Onion's Network settings?)."
 [ -n "$ID" ] || die "$HOST answers, but is it a Miyoo with Onion? (no read_uuid)"
+printf '^\\.tmp_update/config/system/%s\\.json$\n' "$ID" >> "$WORK/keep"   # its own settings file (another Miyoo's goes)
 WIFI="$(run 'grep -o "\"wifi\":[[:space:]]*[0-9]*" /mnt/SDCARD/system.json | grep -o "[0-9]*$"')"
 say "  id $ID, Wi-Fi in its settings: ${WIFI:-?}"
 

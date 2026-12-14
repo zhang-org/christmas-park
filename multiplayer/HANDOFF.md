@@ -31,7 +31,7 @@ The first two-player version (`pingpong/`), the network measurements (`netplay-t
 - `park/device/session.sh` plays on two real Miyoos by itself over SSH. Raise `PARK_VERSION` in `room.h` whenever the rules or packets change, so different versions refuse each other.
 - All of this has only run on a Mac; CLAUDE.md asks for Windows versions too.
 
-**Open problem:** over Adam's iPhone hotspot, two long runs lost the connection after about 10 minutes (10:07 and 10:24). The game code is fine for 25 simulated minutes, so it is probably the Wi-Fi. Since then nearby rooms don't renew their key, and a Miyoo that loses a room keeps trying to get back (0127). Still needed: a 15-minute Nearby run on two Miyoos (`device/session.sh 900 all 0 near`).
+**Open problem:** over Adam's iPhone hotspot, two long runs lost the connection after about 10 minutes (10:07 and 10:24). The game code is fine for 25 simulated minutes, so it is probably the Wi-Fi. Since then nearby rooms don't renew their key, and a Miyoo that loses a room keeps trying to get back (0127). Done 2026-12-14 on the hotspot (version 29): `device/session.sh 900 all 0 near` stayed connected all 15 minutes on two Miyoos (no resyncs, 59.7 fps; the bot only played Ping Pong, `all` didn't move on), and the first real Server room (`session.sh 300 0 0 server`), a Direct room and a room of 8 CPUs all held too. A long run on two different networks (one Miyoo at home, one on a hotspot) is still untested.
 
 **The games, in one line each** (the full rules are at the top of each `games/*.c`; the list order is `games/list.h`)
 
