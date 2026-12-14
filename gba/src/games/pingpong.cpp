@@ -1743,7 +1743,7 @@ namespace
         }
 
         // "<you> vs <them>" for the names board, always within NAME_BOARD_WIDTH (decision 0059). The board is made wide
-        // enough for every pair (the dev ROM checks them all: check_names_board()), so the last two steps are only a
+        // enough for every pair (the dev ROM checks them all in pingpong_run()), so the last two steps are only a
         // safety net for a longer name added later: " v " instead of " vs ", then the longer name shortened a
         // letter at a time with a "." until it fits. (Before round 9 the board was 96 px and both names were cut
         // to 5 letters: "Charl v Ma Lo".)

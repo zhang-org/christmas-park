@@ -4748,7 +4748,7 @@ namespace sb
                 {
                     if(game == react.glint)
                     {
-                        continue;       // (lent to a thing you face: react_twinkle())
+                        continue;       // (lent to a thing you face: start_twinkle())
                     }
 
                     const world_cell& mat = world_doormats[game];

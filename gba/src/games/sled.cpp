@@ -17,7 +17,7 @@
 //   (controls_pages_now()), no record on the map or the High scores screen (sled_best_text(), sled_mode_record()).
 //   Endless is skied (decision 0065, "skiing" below): the player rides their ski sheet instead of the sled. Cherry (who
 //   gave them the skis on the map) leads them off at the start and leaves by a path through the trees; every VISIT_GATES
-//   gates they ride through she comes by for a jump together (a visit, decision 0069: VISIT_SETUPS ramps, PAIR_TRICKS);
+//   gates they ride through she comes by for a jump together (a visit, decision 0069: visit_setup ramps, pair_trick);
 //   at a wipeout she skis round everything to them and helps them up. Playing as Cherry: Charly, Billy and Bo.
 // The banks (decision 0069): the forest on both sides is background, put together at random while you ride from the
 //   pieces in sled_hill.bmp (sled_bank.h): forest, clearings, a path in, a path out, open snow below a level's finish.
@@ -489,8 +489,8 @@ namespace
     constexpr int WIPE_HELP_BELOW = 4;          // ... and this much further down the hill
     // A friend's visit in ski Endless (decision 0069, replacing 0067's random calm stretches): VISIT_GATES gates bring
     // it, right away (lay_visit() lays it out from just below the screen in place of what was there). Your friend comes
-    // in along a path through the trees, skis beside you, jumps with you off one of the VISIT_SETUPS and, if you take
-    // the ramp too, you do one of the PAIR_TRICKS: "Together!" (TOGETHER_POINTS, and every gate is worth more). Then
+    // in along a path through the trees, skis beside you, jumps with you off a visit_setup and, if you take
+    // the ramp too, you do a pair_trick: "Together!" (TOGETHER_POINTS, and every gate is worth more). Then
     // they leave by another path. Few obstacles, all on the other half of the hill, no gates, no logs; the speed and the
     // tier stay what your distance says. The friend is just for show: no collision.
     constexpr int VISIT_RAMP_X = 56;            // the friend's ramp (on their side of the hill) ...
