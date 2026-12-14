@@ -108,7 +108,7 @@ int main(int argc, char **argv) {
     int form0 = getenv("FORM0") != NULL, both = getenv("BOTH") != NULL; // every CPU of form 0 (else each game's luck)
     static uint64_t mem[GAME_BYTES / 8]; static Match m;
     long pts[2] = {0}, ticks = 0, points = 0, touches = 0, point_frames = 0, long_points = 0, unfinished = 0, wins[2] = {0};
-    long lost_kind[8] = {0}, lost_n = 0, own_after[4] = {0}, jumps = 0, jump_hits = 0, won_kind[8] = {0};
+    long lost_kind[8] = {0}, lost_n = 0, own_after[4] = {0}, won_kind[8] = {0};
     long ptouch[4] = {0}, why[6] = {0}; int rf0[MAXP], rf1[MAXP], sws[MAXP][8], swn[MAXP], was_sw[MAXP], seg = -1; // WHY=1: why the people let a ball fall on their side
     long in_n[3] = {0}, in_ok[3] = {0}, pin_n[3] = {0}, pin_ok[3] = {0}, pend_people = 0, third = 0, third_spike = 0, third_smash = 0, early_spikes = 0, cpu_smash_in = 0, blocks = 0, spikes_all = 0, aimed_n = 0, aimed_ok = 0; int pend_aimed = 0;
     for (int k = 0; k < games_n; k++) {
