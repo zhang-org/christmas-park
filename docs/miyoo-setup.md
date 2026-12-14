@@ -52,6 +52,13 @@ Once per new version of these scripts. Then erase that card and make it again, s
 
 How Adam loads the gift Miyoos ([decision 0161](decisions/0161-load-over-wifi-same-as-sd-card.md)): each Miyoo on the same Wi-Fi as the Mac, with SSH on (Onion: Apps, Tweaks, Network, SSH). No card comes out. Mac only for now.
 
+**A Miyoo straight out of the box is loaded by SD card the first time.** It has no Onion yet, so it has no SSH.
+1. Make its card with `--ssh` (step 1 below, onto the empty FAT32 card), put it in and switch it on.
+2. Join your Wi-Fi once in Onion's Settings (a new Miyoo knows no network). SSH is already on, from the card.
+3. Every later load can go over Wi-Fi with `reset-miyoo.sh`.
+
+The Miyoo's address is in Onion's Settings, Network, or on your router.
+
 1. Make a card image in an EMPTY folder, as for a new card, **with `--ssh`**: `tools/miyoo/make-card.sh "Onion OS Setup" /tmp/card --rom gba/christmas_park.gba --multiplayer multiplayer/park/build/card/ChristmasPark --ssh`
 2. For each Miyoo: `tools/miyoo/reset-miyoo.sh /tmp/card <its address>`. Run it with `--dry-run` first to see what it would change.
    - It backs up the Miyoo's saves and settings to `~/Downloads/Miyoo/backups/`.
