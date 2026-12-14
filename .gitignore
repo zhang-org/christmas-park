@@ -1,4 +1,5 @@
-# Build output (rebuild with .\build.ps1)
+# Build output. build/ matches a build folder anywhere: the GBC prototypes' build/ and each multiplayer
+# folder's build/ (the GBA game's own build output is in gba/.gitignore)
 build/
 *.gbc
 *.sav
@@ -10,6 +11,23 @@ build/
 *.noi
 *.sym
 *.ihx
+
+# Emulator save states (mGBA, RetroArch), anywhere
+*.ss[0-9]
+*.srm
+*.state
+*.state[0-9]
+
+# Python caches (gba/tools, multiplayer scripts)
+__pycache__/
+*.pyc
+
+# Secrets: never in this public repo. multiplayer/relay/.gitignore covers the relay folder; these catch a copy
+# anywhere else (far.cfg is family.secret copied for a Miyoo card)
+*.secret
+far.cfg
+.dev.vars
+.env
 
 # Personal Claude settings (not shared)
 CLAUDE.local.md

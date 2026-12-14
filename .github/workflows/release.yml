@@ -1,4 +1,5 @@
-# Publishes a GitHub release when a version tag (v0.1, v0.2, ... v1.0) is pushed to main's history.
+# Publishes a GitHub release when a version tag (v0.1 ... v1.0, now v2.x.y like v2.8.0) is pushed.
+# Only the two GBA ROMs are attached: the multiplayer core (multiplayer/park) is not built here.
 # GitHub builds both GBA ROMs from the tagged commit, in the same devkitPro container as gba-build.yml, so a
 # release is identical whether Adam's Mac or Charly's Windows agent made the tag. See docs/decisions/0012-releases.md.
 name: Release
