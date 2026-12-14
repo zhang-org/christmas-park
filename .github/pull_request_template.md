@@ -3,7 +3,7 @@
 
 ## Files touched
 - [ ] Only my own game folder
-- [ ] Shared code (`src/common/`, build scripts, `CLAUDE.md`, `.claude/`). List what changed and who it affects:
+- [ ] Shared code (shared GBA code in `gba/src` and `gba/include`, `gba/build.sh`/`gba/build.ps1`, `CLAUDE.md`, `.claude/`). List what changed and who it affects:
 
 ## How to test
 <!-- Build command, then what to try in the emulator. -->
