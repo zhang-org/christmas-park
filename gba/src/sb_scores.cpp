@@ -475,8 +475,16 @@ namespace sb
 
                     if(top_entry entry = entry_at(page, 0); entry.score > 0)
                     {
-                        text = page.name;
-                        text.append(" ");
+                        // Cross-country is Winter Derby's only score, so the row skips its mode's name and always has
+                        // room for who got it (decision 0160).
+                        text.clear();
+
+                        if(page.board != score_board::CROSS_COUNTRY)
+                        {
+                            text = page.name;
+                            text.append(" ");
+                        }
+
                         text.append(to_text(entry.score));      // (no "hits": the name wouldn't fit next to it)
                         text.append("  ");
                         text.append(character_name(entry.character));
