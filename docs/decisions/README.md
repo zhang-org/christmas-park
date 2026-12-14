@@ -37,7 +37,7 @@ In each topic the list goes oldest to newest. **Read first** names the files tha
 - Converting old saves: [0066](0066-save-converter.md) (save version 8; replaces "older saves are not converted" in 0009, 0013 and 0017).
 - Saving safely: [0113](0113-saving-crashes-jingle-bells.md) (survives a dead battery).
 - Ornament progress: [0005](0005-ornament-progress.md); Jingle Flap's numbers replaced by [0076](0076-jingle-flap-gold-75.md).
-- High scores: [0013](0013-win-tallies.md) -> [0090](0090-high-scores-top-5.md) (top 5 everywhere) -> [0104](0104-simpler-high-scores.md) (simpler, no Team 3v3; changes 0090) -> [0110](0110-snow-fort-roll-maps-heart.md) (every mode shown; changes 0090).
+- High scores: [0013](0013-win-tallies.md) -> [0090](0090-high-scores-top-5.md) (top 5 everywhere) -> [0104](0104-simpler-high-scores.md) (simpler, no Team 3v3; changes 0090) -> [0110](0110-snow-fort-roll-maps-heart.md) (every mode shown; changes 0090) -> [0160](0160-high-scores-derby-name.md) (Winter Derby's row shows who got it, without "Cross-country").
 
 **Read first:** 0089, 0017 with its additions, 0066, 0113, 0005, 0090 + 0104 + 0110.
 
