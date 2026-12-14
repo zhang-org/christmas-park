@@ -24,6 +24,9 @@ Also copy Roms\GBC\pingpong.gbc (the old Ping Pong).
 .PARAMETER Multiplayer
   The folder multiplayer\park\build\card\ChristmasPark: opening the game then first shows Single-player / Multi-player
   (decision 0119). Give it with -Check too.
+.PARAMETER Ssh
+Wi-Fi and SSH on (for Miyoos loaded over Wi-Fi with reset-miyoo.sh, decision 0161): the same card reset-miyoo.sh
+makes. Give it with -Check too.
 .PARAMETER Check
 Copy nothing: compare a card made before with the folder. Use it after taking
 the card out and in again, before its first start.
@@ -37,6 +40,7 @@ param(
   [Parameter(Mandatory = $true)][string]$Rom,
   [switch]$KeepGbc,
   [string]$Multiplayer,
+  [switch]$Ssh,
   [switch]$Check
 )
 
@@ -155,6 +159,15 @@ if (Test-Path -LiteralPath $zipFile) {
   Add-Bytes "Themes/$Theme/md5hash" ($Latin1.GetBytes((Get-FileHash -LiteralPath $zipFile -Algorithm MD5).Hash.ToLower() + "`n"))
 }
 if (-not $add.ContainsKey("Themes/$Theme/config.json") -and -not (Test-Path -LiteralPath (S "Themes/$Theme/config.json"))) { Die "the theme '$Theme' is not in the setup folder." }
+# -Ssh: Onion's SSH on (its two flag files, the login onion/onion as Onion ships it); Wi-Fi on in Get-WantSystem
+if ($Ssh) { # (and in Onion's own record of its network services, which it restores them from)
+  Add-Bytes '.tmp_update/config/.sshState' ([byte[]]@()); Add-Bytes '.tmp_update/config/.authsshState' ([byte[]]@())
+  $net = Read-Raw (S '.tmp_update/config/.net_service_restart.json')
+  $net = [regex]::Replace($net, '"sshState":\s*"0"', '"sshState": "1"')
+  $net = [regex]::Replace($net, '"authsshState":\s*"0"', '"authsshState": "1"')
+  if (-not $net.Contains('"sshState": "1"')) { Die "could not write the SSH settings." }
+  Add-Bytes '.tmp_update/config/.net_service_restart.json' ($Latin1.GetBytes($net))
+}
 $Cover = Join-Path $PSScriptRoot 'christmas_park.png'
 if (Test-Path -LiteralPath $Cover) { Add-Bytes 'Roms/GBA/Imgs/christmas_park.png' ([System.IO.File]::ReadAllBytes($Cover)) }
 
@@ -199,7 +212,8 @@ function Get-WantSystem {
     if (Test-Path -LiteralPath $d) { $f = Get-ChildItem -LiteralPath $d -File -Filter '*.json' | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | ForEach-Object { $_.FullName } }
   }
   if (-not $f) { return '' }
-  $t = [regex]::Replace((Read-Raw $f), '("(?:wifi|mute)":\s*)[0-9]+', '${1}0')
+  $t = [regex]::Replace((Read-Raw $f), '("mute":\s*)[0-9]+', '${1}0')
+  $t = [regex]::Replace($t, '("wifi":\s*)[0-9]+', ('${1}' + $(if ($Ssh) { '1' } else { '0' })))
   return [regex]::Replace($t, '("theme":\s*")[^"]*"', ('${1}/mnt/SDCARD/Themes/' + $Theme + '/"'))
 }
 if (-not (Get-WantSystem).Contains("`"/mnt/SDCARD/Themes/$Theme/`"")) { Die "the setup folder has no Miyoo settings with a theme (system.json, or a file in .tmp_update\config\system)." }

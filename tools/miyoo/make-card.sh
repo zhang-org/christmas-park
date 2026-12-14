@@ -1,10 +1,12 @@
 #!/bin/bash
 # Makes a ready-to-gift Christmas Park SD card from an Onion setup folder.
 #
-# Usage: tools/miyoo/make-card.sh <Onion setup folder> <SD card or empty folder> --rom <christmas_park.gba> [--keep-gbc] [--multiplayer <folder>] [--check]
+# Usage: tools/miyoo/make-card.sh <Onion setup folder> <SD card or empty folder> --rom <christmas_park.gba> [--keep-gbc] [--multiplayer <folder>] [--ssh] [--check]
 #   --keep-gbc  also copy Roms/GBC/pingpong.gbc (the old Ping Pong)
 #   --multiplayer  the folder multiplayer/park/build/card/ChristmasPark: opening the game then first
 #               shows Single-player / Multi-player (decision 0119). Give it with --check too.
+#   --ssh       Wi-Fi and SSH on (for Miyoos we load over Wi-Fi with reset-miyoo.sh, decision 0161; the same card
+#               as reset-miyoo.sh makes, so the SD card and Wi-Fi ways give the same Miyoo). Give it with --check too.
 #   --check     copy nothing: compare a card made before with the folder. Use it
 #               after taking the card out and in again, before its first start.
 #
@@ -18,12 +20,13 @@ say()  { printf '%s\n' "$*"; }
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 export LC_ALL=C COPYFILE_DISABLE=1      # (no ._ files)
 
-SRC=""; DST=""; ROM=""; KEEPGBC=0; CHECK=0; MULTI=""
+SRC=""; DST=""; ROM=""; KEEPGBC=0; CHECK=0; MULTI=""; SSH=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --rom)      [ $# -ge 2 ] || die "--rom needs a file name"; ROM="$2"; shift 2 ;;
     --keep-gbc) KEEPGBC=1; shift ;;
     --check)    CHECK=1; shift ;;
+    --ssh)      SSH=1; shift ;;
     --multiplayer) [ $# -ge 2 ] || die "--multiplayer needs a folder"; MULTI="$2"; shift 2
                 [ -f "$MULTI/park_libretro.so" ] && [ -f "$MULTI/park.sh" ] || die "'$MULTI' is not the multiplayer build (multiplayer/park/build.sh makes it)."
                 [ -z "$(ls "$MULTI" | grep -i '^who\.txt')" ] || die "'$MULTI' has a Miyoo's saves in it (who.txt): use the build folder (multiplayer/park/build.sh makes it), never a Miyoo's ChristmasPark folder." ;;
@@ -90,6 +93,13 @@ TWICE="$(cat "$WORK/files" "$WORK/dirs" | tr 'A-Z' 'a-z' | sort | uniq -d | head
 ADD="$WORK/add"; mkdir "$ADD"
 [ -f "$HERE/card-files/Roms/favourite.json" ] || die "the folder card-files is missing (it belongs next to this script)."
 cp -R "$HERE/card-files/." "$ADD/" || die "could not read card-files."
+# --ssh: Onion's SSH on (its two flag files, the login onion/onion as Onion ships it); Wi-Fi on in want_system
+if [ "$SSH" = 1 ]; then  # (and in Onion's own record of its network services, which it restores them from)
+  : > "$ADD/.tmp_update/config/.sshState" && : > "$ADD/.tmp_update/config/.authsshState" &&
+    sed -e 's/"sshState":[[:space:]]*"0"/"sshState": "1"/' -e 's/"authsshState":[[:space:]]*"0"/"authsshState": "1"/' \
+      "$SRC/.tmp_update/config/.net_service_restart.json" > "$ADD/.tmp_update/config/.net_service_restart.json" &&
+    grep -q '"sshState": "1"' "$ADD/.tmp_update/config/.net_service_restart.json" || die "could not write the SSH settings."
+fi
 # The consoles in the Games menu. One the setup doesn't have comes from its Package Manager, copied like that does it.
 for E in FC SFC GB GBC GBA ATARI PSX; do
   if [ ! -f "$SRC/Emu/$E/config.json" ]; then
@@ -153,7 +163,7 @@ want_cfg() {
 want_system() {
   S="$SRC/system.json"
   [ -f "$S" ] || S="$(ls -t "$SRC"/.tmp_update/config/system/*.json 2>/dev/null | head -n 1)"
-  [ -f "$S" ] && sed -e 's/\("wifi":[[:space:]]*\)[0-9][0-9]*/\10/' -e 's/\("mute":[[:space:]]*\)[0-9][0-9]*/\10/' \
+  [ -f "$S" ] && sed -e 's/\("wifi":[[:space:]]*\)[0-9][0-9]*/\1'"$SSH"'/' -e 's/\("mute":[[:space:]]*\)[0-9][0-9]*/\10/' \
     -e "s|\(\"theme\":[[:space:]]*\"\)[^\"]*\"|\1/mnt/SDCARD/Themes/$THEME/\"|" "$S"
 }
 want_system | grep -qF "\"/mnt/SDCARD/Themes/$THEME/\"" || die "the setup folder has no Miyoo settings with a theme (system.json, or a file in .tmp_update/config/system)."
@@ -228,5 +238,6 @@ check_card
 say ""
 say "Left out: old games, saves, lists and logs."
 say "Menu: every start opens the main menu, never a game; MENU there opens the options (Refresh roms); Christmas Park starts at its title screen; Christmas Park is the only favourite; Recents tab on; theme $THEME; battery percentage on; menu music off. Consoles: $(ls "$DST/Emu" | tr '\n' ' ')"
-say "Changed: RetroArch autosave every 5 s; MENU+L2, MENU+R2 (load, save state) and MENU+R (fast forward) off; Wi-Fi off on a new Miyoo (a Miyoo that had it on keeps it, decision 0135); battery icon below 20%, save and exit at 5%; save guard installed."
+[ "$SSH" = 0 ] || say "Wi-Fi and SSH: ON (--ssh): it joins the networks this Miyoo already knows, and SSH answers (onion/onion)."
+say "Changed: RetroArch autosave every 5 s; MENU+L2, MENU+R2 (load, save state) and MENU+R (fast forward) off; $([ "$SSH" = 1 ] && echo "Wi-Fi and SSH on" || echo "Wi-Fi off on a new Miyoo (a Miyoo that had it on keeps it, decision 0135)"); battery icon below 20%, save and exit at 5%; save guard installed."
 say "Done. Eject the card, put it back in and run the same command with --check at the end. Then it's ready."
