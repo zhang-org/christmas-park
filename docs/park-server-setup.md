@@ -33,7 +33,7 @@ UDP (what the Miyoos speak) needs a paid feature, and Fly.io doesn't run anythin
 
 The app's name becomes part of the server's address on the internet (`NAME.fly.dev`), so pick one that others can't guess, and keep it to yourself.
 
-1. Make one up: lowercase letters, numbers and dashes, like `christmas-park-` and six random letters, e.g. `christmas-park-qwmzhd`.
+1. Make one up: lowercase letters, numbers and dashes, like `christmas-park-` and six random letters, e.g. `christmas-park-abcdef`.
 2. Write it down somewhere private (a note on your computer). You paste it in steps 5 and 6.
 
 You don't make the app yourself: the button does it the first time it runs. If the button later says the name is taken, pick another one and change the secret `FLY_APP_NAME` (step 5).
@@ -61,7 +61,7 @@ Keep this page open or paste it straight into step 5.
 | Name | Secret (what to paste) |
 |---|---|
 | `FLY_API_TOKEN` | the whole token from step 4, starting with `FlyV1 ` |
-| `FLY_APP_NAME` | the app's name from step 3, e.g. `christmas-park-qwmzhd` (no `.fly.dev`) |
+| `FLY_APP_NAME` | the app's name from step 3, e.g. `christmas-park-abcdef` (no `.fly.dev`) |
 | `FAMILY_KEY` | from `multiplayer/relay/family.secret`: the text after `FAMILY_KEY=` on that line (not the `FAMILY_KEY=` itself) |
 | `PARK_URL` | from the same file: the text after `PARK_URL=` (it starts with `https://`) |
 
@@ -73,14 +73,14 @@ Afterwards the page lists the four names (GitHub never shows the values again; t
 
 The room code service (the Cloudflare Worker in `multiplayer/relay/`) hands the Miyoos the server's address. It needs the new code from this PR and one new secret, `PARK_SERVER`. This runs in Adam's Cloudflare account, so Adam (or his Claude agent) does this step, on his own computer, after the PR is merged.
 
-The value is the app's name from step 3, then `.fly.dev:55446`, e.g. `christmas-park-qwmzhd.fly.dev:55446`.
+The value is the app's name from step 3, then `.fly.dev:55446`, e.g. `christmas-park-abcdef.fly.dev:55446`.
 
 **On a Mac** (Terminal, in the repo folder):
 
 ```sh
 cd multiplayer/relay
 npx wrangler login                      # only if it asks: a browser opens, log in to Cloudflare, click Allow
-echo "PARK_SERVER=christmas-park-qwmzhd.fly.dev:55446" > server.secret   # your name, not this one
+echo "PARK_SERVER=christmas-park-abcdef.fly.dev:55446" > server.secret   # your name, not this one
 ./deploy.sh
 ```
 
@@ -95,7 +95,7 @@ npx wrangler deploy
 npx wrangler secret put PARK_SERVER
 ```
 
-The last command asks "Enter a secret value": paste `christmas-park-qwmzhd.fly.dev:55446` (your name) and press Enter. (On Windows `deploy.sh` doesn't run; these do the same for this one secret. The other secrets are already there.)
+The last command asks "Enter a secret value": paste `christmas-park-abcdef.fly.dev:55446` (your name) and press Enter. (On Windows `deploy.sh` doesn't run; these do the same for this one secret. The other secrets are already there.)
 
 If the `.fly.dev` name ever doesn't work, use the address instead: on Fly.io's Dashboard, click the app, then **Settings** or **Overview**, and copy the IPv4 address (four numbers with dots, *not* the one marked "shared"). Then `PARK_SERVER` is that address with `:55446`, e.g. `203.0.113.7:55446`.
 
