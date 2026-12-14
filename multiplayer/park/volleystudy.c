@@ -155,8 +155,8 @@ int main(int argc, char **argv) {
             }
             if (g->word == W_BLOCK && g->wt == m.tick - 1) blocks++;
             if ((g->word == W_SPIKE || g->word == W_SMASH) && g->wt == m.tick - 1) spikes_all++;
-            if (g->hits != was_hits && skill >= 0 && m.team[g->last] == 0) { int w = g->word; ptouch[w == W_SPIKE ? 1 : w == W_SMASH ? 2 : g->s[g->last].jump > 0 ? 3 : 0]++; } // WHY=1: the people's touches
-            if (g->hits != was_hits) { // a touch
+            if (g->hits != was_hits && g->last >= 0 && skill >= 0 && m.team[g->last] == 0) { int w = g->word; ptouch[w == W_SPIKE ? 1 : w == W_SMASH ? 2 : g->s[g->last].jump > 0 ? 3 : 0]++; } // WHY=1: the people's touches
+            if (g->hits != was_hits && g->last >= 0) { // a touch (not the reset of a new point, where nobody touched it yet)
                 int p = g->last, w = g->word, cpu_side = !(skill >= 0 && m.team[p] == 0);
                 rally_touches++;
                 if (pend >= 0 && g->side[p] == pend_side) { if (pend_people) pin_ok[pend]++; else in_ok[pend]++; aimed_ok += pend_aimed; pend = -1; }

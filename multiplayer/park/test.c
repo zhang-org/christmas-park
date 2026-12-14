@@ -845,50 +845,60 @@ static void pong_attack(void) {
 // Curling 2 v 2 (version 24): each person throws 2 stones in a row, the teams taking turns; someone who leaves: the teammate throws the rest.
 // CurlHead: the start of games/curling.c's Curl (keep it the same)
 typedef struct { int32_t phase, t, end, turn, turns, lead, thrower; } CurlHead;
-static int curl_game(const GameDef *d, int leave_at, int threw[2][8], int *left) { // leave_at: in end 0 at this turn, the thrower leaves while aiming (-1: nobody). Returns who left
+static int curl_game(const GameDef *d, int setup, int idle, int leave_at, int threw[2][16], int *left) { // setup: m->setup (1: 8 stones a team, 0157). idle: nobody presses anything (CPUs neither).
+                                                                                                         // leave_at: in end 0 at this turn, the thrower leaves while aiming (-1: nobody). Returns who left
     static uint64_t mem[GAME_BYTES / 8];
     static Match m;
+    static const uint16_t none[MAXP];
     const CurlHead *g = (const CurlHead *)mem;
     memset(&m, 0, sizeof m); memset(mem, 0, sizeof mem);
-    m.seed = 31337; m.luck = 9; m.teams = 1; m.players = 4;
+    m.seed = 31337; m.luck = 9; m.teams = 1; m.players = 4; m.setup = setup;
     for (int p = 0; p < 4; p++) { m.here[p] = 1; m.who[p] = p; m.team[p] = p & 1; } // red 0, 2; blue 1, 3
-    for (int e = 0; e < 2; e++) for (int i = 0; i < 8; i++) threw[e][i] = -1;
+    for (int e = 0; e < 2; e++) for (int i = 0; i < 16; i++) threw[e][i] = -1;
     d->start(mem, &m);
-    int gone = -1, was = g->phase, score_seen = 0;
+    assert(g->turns == (setup ? 16 : 8));
+    int gone = -1, was = g->phase, score_seen = 0, skipped = 0;
     for (int f = 0; f < 60 * 60 * 20 && !m.over; f++) {
         if (gone < 0 && leave_at >= 0 && g->end == 0 && g->phase == 0 && g->turn == leave_at && g->t >= 5) { gone = g->thrower; m.here[gone] = 0; } // AIM, before the CPU presses A
-        pong_frame(d, mem, &m, NULL);
-        if (was == 0 && g->phase == 1 && g->end < 2 && g->turn >= 0 && g->turn < 8) threw[g->end][g->turn] = g->thrower; // AIM to SLIDE: they threw
+        int turn = g->turn, end = g->end;
+        pong_frame(d, mem, &m, idle ? none : NULL);
+        if (was == 0 && g->phase == 1 && g->end < 2 && g->turn >= 0 && g->turn < 16) threw[g->end][g->turn] = g->thrower; // AIM to SLIDE: they threw
+        skipped += was == 0 && (g->turn != turn || g->end != end) && g->phase != 1; // a turn nobody played (20 s)
         score_seen |= g->phase == 2;
         was = g->phase;
         if (g->phase == 0 && g->turn == 0 && g->end < 2) left[g->end] = g->lead; // who threw first in each end
     }
     assert(m.over && score_seen);
+    if (idle && skipped != 2 * g->turns) { printf("Curling, nobody plays, %d stones a team: %d turns skipped, not %d\n", setup ? 8 : 4, skipped, 2 * (int)g->turns); exit(1); }
+    if (idle) printf("  ok: Curling, %d stones a team, nobody plays: every turn skipped after 20 s, the game ends after %d s\n", setup ? 8 : 4, (int)m.tick / 60);
     return gone;
 }
 static void curling_pairs(void) {
     const GameDef *d = NULL;
     for (int k = 0; k < game_count; k++) if (!strcmp(games[k]->name, "Curling")) d = games[k];
     if (!d) return;
-    int threw[2][8], lead[2] = { -1, -1 };
-    curl_game(d, -1, threw, lead);
-    for (int e = 0; e < 2; e++) {
-        int n[4] = { 0 };
-        for (int i = 0; i < 8; i++) {
-            int team = i % 2 ? !lead[e] : lead[e], k = i / 2, want = team + 2 * ((k / 2 + e) % 2); // red 0, 2; blue 1, 3: two in a row, a different one starts each end
-            if (threw[e][i] != want) { printf("Curling 2 v 2: end %d, stone %d thrown by %d, not %d\n", e, i, threw[e][i], want); exit(1); }
-            n[want]++;
+    for (int setup = 0; setup < 2; setup++) { // 4 stones a team, and 8 (Setup, 0157): 16 throws an end, each of 2 v 2 throws 4, still 2 in a row
+        int threw[2][16], lead[2] = { -1, -1 }, turns = setup ? 16 : 8;
+        curl_game(d, setup, 0, -1, threw, lead);
+        for (int e = 0; e < 2; e++) {
+            int n[4] = { 0 };
+            for (int i = 0; i < turns; i++) {
+                int team = i % 2 ? !lead[e] : lead[e], k = i / 2, want = team + 2 * ((k / 2 + e) % 2); // red 0, 2; blue 1, 3: two in a row, a different one starts each end
+                if (threw[e][i] != want) { printf("Curling 2 v 2, %d stones a team: end %d, stone %d thrown by %d, not %d\n", turns / 2, e, i, threw[e][i], want); exit(1); }
+                n[want]++;
+            }
+            for (int p = 0; p < 4; p++) assert(n[p] == turns / 4);
         }
-        for (int p = 0; p < 4; p++) assert(n[p] == 2);
+        int gone = curl_game(d, setup, 0, 2, threw, lead), mate = gone ^ 2; // 2 v 2: the teammate is 2 seats away
+        assert(gone >= 0 && threw[0][2] == mate); // left while aiming: the teammate throws that same stone
+        for (int e = 0; e < 2; e++) for (int i = e ? 0 : 2; i < turns; i++) {
+            int team = i % 2 ? !lead[e] : lead[e];
+            assert(threw[e][i] >= 0 && threw[e][i] != gone); // no stone skipped
+            if (team == (gone & 1)) assert(threw[e][i] == mate);
+        }
+        curl_game(d, setup, 1, -1, threw, lead);
     }
-    int gone = curl_game(d, 2, threw, lead), mate = gone ^ 2; // 2 v 2: the teammate is 2 seats away
-    assert(gone >= 0 && threw[0][2] == mate); // left while aiming: the teammate throws that same stone
-    for (int e = 0; e < 2; e++) for (int i = e ? 0 : 2; i < 8; i++) {
-        int team = i % 2 ? !lead[e] : lead[e];
-        assert(threw[e][i] >= 0 && threw[e][i] != gone); // no stone skipped
-        if (team == (gone & 1)) assert(threw[e][i] == mate);
-    }
-    printf("  ok: Curling 2 v 2: two stones each in a row; one who leaves while aiming: the teammate throws the rest, every end scores\n");
+    printf("  ok: Curling 2 v 2, 4 and 8 stones a team: two stones each in a row; one who leaves while aiming: the teammate throws the rest, every end scores\n");
 }
 // Snow Brawl's Up+B (version 24): once each time in the air; landing, a hit or the edge gives it back.
 // BrawlMan: games/brawl.c's Man (keep it the same; start() is checked against it below)
@@ -990,7 +1000,7 @@ static void dodge_blizzard(void) {
 // Snow Volleyball (rebuilt in version 27, 0152, then redone like Beach Volley Folly's feel): the serve (tap and hold), who touches (anyone but the last, never
 // going up, nearest hands then seat), the swing, where touches go, spikes with the crosshair, blocks, the CPUs' late look at the crosshair, lag, and the rules that stay.
 // VolleyHead: games/volley.c's Volley (keep it the same; its size is checked below)
-typedef struct { int32_t x, d, z, vx, vd, jump, swing, flip, moving, ax, ad; } VPlayer;
+typedef struct { int32_t x, d, z, vx, vd, jump, swing, flip, moving, ax, ad, missed; } VPlayer;
 typedef struct { int32_t x, d, z, vx, vd, vz; } VBall;
 typedef struct {
     int32_t phase, t, time, extra, pts[2], serving, server, turn[2], rallies, hits, overs, late, since, holding, mark, box, waitrel;
@@ -998,11 +1008,11 @@ typedef struct {
     int32_t on, touches, fast, served, star, last, credit[2], winner, lx, ld, word, wx, wy, wt, wp, boom, seen[MAXP], side[MAXP], hint[MAXP], hintt[MAXP];
     VPlayer s[MAXP];
     int32_t rally, longest, smashes[MAXP], idle, bot, flying, aim[2][32];
-    VBall past[8];
-    int32_t trail[MAXP][8][2];
+    VBall past[16];
+    int32_t trail[MAXP][16][2];
 } VolleyHead;
 enum { V_SERVE, V_RALLY, V_POINT, VW_BUMP = 1, VW_SET, VW_OVER, VW_SPIKE, VW_SERVE, VW_NET, VW_TWICE, VW_OUT, VW_ACE, VW_SMASH, VW_BLOCK, VH_SLOW = 1, VH_FIRST = 2 };
-enum { VSWING = 12, VREST = 5, VMARKV = 192, VG = 18, VSERVET = 60, VGOODZ = 62, VSETZ = 56 };
+enum { VSWING = 12, VREST = 5, VMISSREST = 20, VGRACE = 8, VMARKV = 192, VG = 18, VSERVET = 60, VGOODZ = 62, VSETZ = 56 };
 #define VNET (100 * ONE)
 static const GameDef *vd_;
 static _Alignas(8) uint8_t vst[GAME_BYTES];
@@ -1216,21 +1226,35 @@ static void volley_rules(const char *dir) {
     printf("  ok: anyone of the side touches (not only the star); who touched it last can't; never while it goes up; two swinging at once: the nearer hands, as near the lower seat; the star stays when two stand as near, moves to someone 10 px nearer\n");
 
     // R7: the swing. A at once: a swing of 11 frames, with a sound, also when it misses; too early it misses; a press during the swing or its rest starts nothing
-    { vrally(1, 1, 1, 3, 1, (VBall){ 40 * ONE, 44 * ONE, 70 * ONE, 0, 0, 0 });
+    { vrally(1, 1, 1, 3, 1, (VBall){ 40 * ONE, 44 * ONE, 260 * ONE, 0, 0, 0 }); // high: two swings and their rests are over before it comes down
       V->s[0].x = 40 * ONE; V->s[0].d = 44 * ONE;
       memset(b, 0, sizeof b);
       int from = vm.next_noise; b[0] = BTN_A; vframe(b, 0); assert(V->s[0].swing == VSWING + VREST && vwhoosh(0, from) == 1);
-      for (int f = 1; f < VSWING + VREST; f++) { b[0] = f & 1 ? 0 : BTN_A; from = vm.next_noise; vframe(b, 0); assert(vwhoosh(0, from) == 0); } // during the swing and its rest: nothing new
-      assert(V->s[0].swing < 0); // but an A in the rest waits for it (0152 fixer, round 2): a swing the frame the rest is over
-      b[0] = 0; from = vm.next_noise; vframe(b, 0); assert(V->s[0].swing == VSWING + VREST && vwhoosh(0, from) == 1);
+      for (int f = 1; f <= VSWING + VREST; f++) { b[0] = f & 1 ? 0 : BTN_A; from = vm.next_noise; vframe(b, 0); assert(vwhoosh(0, from) == 0); } // during the swing and its rest: nothing, nothing waits (0157)
+      assert(V->s[0].swing == 0); // a first miss: the plain rest
+      from = vm.next_noise; b[0] = BTN_A; vframe(b, 0); assert(V->s[0].swing == VSWING + VREST && vwhoosh(0, from) == 1); // a quick retry swings
+      for (int f = 1; f < VSWING + VMISSREST; f++) { b[0] = f & 1 ? 0 : BTN_A; from = vm.next_noise; vframe(b, 0); assert(vwhoosh(0, from) == 0); } // a second miss soon after: the long rest (mashing, 0157)
+      assert(V->s[0].swing == -1);
+      b[0] = 0; vframe(b, 0); assert(V->s[0].swing == 0);
+      from = vm.next_noise; b[0] = BTN_A; vframe(b, 0); b[0] = 0; assert(V->s[0].swing == VSWING + VREST && vwhoosh(0, from) == 1); // free again: a swing
       while (V->s[0].swing) vnone(1);
       assert(!V->hits); // too early: the swings were over before the ball came down
       while (!V->hits && V->phase == V_RALLY) { vperfect(b, 0); from = vm.next_noise; vframe(b, 0); }
       assert(V->hits == 1 && V->word == VW_BUMP && vwhoosh(0, from) == 1); }
     { vrally(1, 1, 1, 3, 1, (VBall){ 40 * ONE, 44 * ONE, 90 * ONE, 0, 0, 0 }); // an A only during the swing itself: nothing waits
       memset(b, 0, sizeof b); b[0] = BTN_A; vframe(b, 0); b[0] = 0; vnone(4); b[0] = BTN_A; vframe(b, 0); b[0] = 0;
-      int from = vm.next_noise; for (int f = 0; f < 20; f++) vframe(b, 0); assert(vwhoosh(0, from) == 0 && V->s[0].swing == 0); }
-    printf("  ok: A swings at once (12 frames and 5 of rest, a sound every swing, also a miss); an A in the rest swings as soon as it is over; one during the swing waits for nothing; a swing too early misses; one in time passes\n");
+      int from = vm.next_noise; for (int f = 0; f < VSWING + VMISSREST; f++) vframe(b, 0); assert(vwhoosh(0, from) == 0 && V->s[0].swing == 0); }
+    { vrally(1, 1, 1, 3, 1, (VBall){ 20 * ONE, 44 * ONE, 16 * ONE, 3 * ONE, 0, 0 }); // 0157: across at head height; a person's A up to 8 frames after it left the reach still plays it, 10 frames after doesn't
+      for (int late = 6; late <= 10; late += 4) {
+        vrally(1, 1, 1, 3, 1, (VBall){ 20 * ONE, 44 * ONE, 16 * ONE, 3 * ONE, 0, 0 }); V->s[0].x = 40 * ONE; V->s[0].d = 44 * ONE;
+        int seen = 0, left = 0; memset(b, 0, sizeof b);
+        for (int f = 0; f < 40 && !left; f++) { vnone(1); if (V->seen[0] & 1) seen = 1; else if (seen) left = vm.tick; V->b.vz = 0; V->b.z = 16 * ONE; }
+        assert(seen && left && !V->hits);
+        for (int f = 1; f < late; f++) { vnone(1); V->b.vz = 0; V->b.z = 16 * ONE; }
+        b[0] = BTN_A; vframe(b, 0); b[0] = 0;
+        assert(late <= VGRACE ? V->hits == 1 && V->last == 0 : V->hits == 0);
+      } }
+    printf("  ok: A swings at once (12 frames and 5 of rest, a sound every swing, also a miss); an A in a swing or its rest does nothing; a second miss soon after a first rests 20 frames (0157); a swing too early misses; one in time passes; an A up to 8 frames after the ball went past still plays it\n");
 
     // R8: where touches go. The 1st up to the nearest friend (about 1 s), the 2nd on the snow a high set by the net, the 3rd on the snow plain over to the d-pad's spot
     { vrally(3, 3, 1, 3, 3, (VBall){ 40 * ONE, 44 * ONE, 40 * ONE, 0, 0, 0 });
@@ -2205,6 +2229,77 @@ static void to_results(Room *r, Row *row) { for (int f = 0; f < 60 * 60 && r->ph
 // Fixer (0150 audit): the CPUs that only even out the teams make room. Someone who joins goes to the team with fewer people, not fewer seats;
 // "Play again" with teams chosen by hand drops a CPU that isn't needed any more, instead of adding one to the other team too
 static void count_sides(const Room *r, int *people_, int *cpus) { for (int b = 0; b < 2; b++) people_[b] = cpus[b] = 0; for (int p = 0; p < MAXP; p++) if (r->seat[p].on && !r->seat[p].late) { if (r->seat[p].cpu) cpus[r->seat[p].side & 1]++; else people_[r->seat[p].side & 1]++; } }
+// Curling (0157, Adam on version 28): with 3 or 4 (CPUs count) the teams may be chosen by hand, always even: at most 2 on a team, CPUs fill the smaller one.
+// 2 people alone stay 1 v 1 without a teams screen. And the first turn of an end waits until the end's box is gone: no aiming, no power, no clock
+static void curling_teams(int g) {
+    static Room r;
+    Row row;
+    int h[2], c[2];
+    static const struct { int people, cpus; int8_t side[4]; int red_people, blue_people, cpus_red, cpus_blue, starts; } plays[] = {
+        { 2, 2, { 0, 0, 1, 1 }, 2, 0, 0, 2, 1 }, // both people against 2 CPUs (Adam's)
+        { 2, 2, { 0, 1, 0, 1 }, 1, 1, 1, 1, 1 }, // each with a CPU
+        { 2, 1, { 0, 0, 1 }, 2, 0, 0, 2, 1 },    // 2 people against a CPU: a second CPU joins it
+        { 3, 1, { 0, 0, 0, 1 }, 3, 0, 0, 1, 0 }, // 3 against 1: never starts ("At most 2 on a team!")
+        { 3, 1, { 0, 0, 1, 1 }, 2, 1, 0, 1, 1 }, // 3 people and a CPU, 2 v 2
+        { 3, 0, { 0, 0, 1 }, 2, 1, 0, 1, 1 },    // 3 people, 2 v 1: a CPU joins the 1
+    };
+    for (int k = 0; k < (int)(sizeof plays / sizeof *plays); k++) {
+        int n = plays[k].people, all = n + plays[k].cpus;
+        room_of(&r, &row, n, g, 40 + k);
+        for (int p = n; p < all; p++) r.seat[p] = (Seat){ .on = 1, .locked = 1, .ready = 1, .cpu = 1, .cursor = p + 3 };
+        r.team_mode = 2; cabinet_start(&r, &row);
+        if (r.phase != TEAMS) { printf("Curling: %d people and %d CPUs get no teams screen\n", n, plays[k].cpus); exit(1); }
+        for (int p = 0; p < all; p++) r.seat[p].side = plays[k].side[p];
+        for (int f = 0; f < 300 && r.phase == TEAMS; f++) { for (int p = 0; p < n; p++) row.in[p] = f & 1 && f > 30 ? BTN_A : 0; room_step(&r, &row); }
+        memset(row.in, 0, sizeof row.in);
+        if (!plays[k].starts) { assert(r.phase == TEAMS); continue; }
+        count_sides(&r, h, c);
+        if (r.phase != HOWTO || !r.m.teams || team_count(&r.m, 0) != team_count(&r.m, 1) || h[0] != plays[k].red_people || h[1] != plays[k].blue_people || c[0] != plays[k].cpus_red || c[1] != plays[k].cpus_blue) {
+            printf("Curling, teams chosen by hand, %d people and %d CPUs: phase %d, red %d people %d CPUs, blue %d people %d CPUs\n", n, plays[k].cpus, r.phase, h[0], c[0], h[1], c[1]); exit(1);
+        }
+    }
+    room_of(&r, &row, 2, g, 60); r.team_mode = 2; cabinet_start(&r, &row); // 2 people alone: 1 v 1, no teams screen
+    assert(r.phase == HOWTO && r.m.teams && team_count(&r.m, 0) == 1 && team_count(&r.m, 1) == 1);
+    for (int two = 0; two < 2; two++) { // the box at the start of the end: 120 frames for 1 v 1, 200 for 2 v 2 (the order). The thrower mashes A and holds Down all the time
+        room_of(&r, &row, 2 + 2 * two, g, 70 + two); r.team_mode = 1; cabinet_start(&r, &row);
+        for (int f = 0; f < 600 && r.phase != PLAY; f++) { for (int p = 0; p < MAXP; p++) row.in[p] = r.phase == HOWTO && f & 1 ? BTN_A : 0; room_step(&r, &row); }
+        assert(r.phase == PLAY && r.m.tick == 0);
+        const CurlHead *cg = (const CurlHead *)r.state;
+        int box = two ? 200 : 120;
+        for (int f = 0; f < box + 40; f++) {
+            for (int p = 0; p < MAXP; p++) row.in[p] = p == cg->thrower ? BTN_DOWN | (f & 1 && f < box ? BTN_A : 0) : 0; // A only while the box is up
+            int tick = r.m.tick;
+            room_step(&r, &row);
+            if (tick < box && (cg->phase != 0 || cg->t != 0)) { printf("Curling: the turn started under the end's box (tick %d, t %d)\n", tick, (int)cg->t); exit(1); }
+        }
+        assert(r.phase == PLAY && cg->phase == 0 && cg->turn == 0 && cg->t > 30); // after the box: the turn and its clock run
+    }
+    printf("  ok: Curling: teams chosen by hand with 3 or 4 (CPUs fill to 2 v 2, never 3 v 1); 2 alone: 1 v 1; the first turn waits for the end's box\n");
+    // Setup (0157): the picker picks 8 stones a team at the cabinet; it is part of the room, so every Miyoo starts the same game. Party Mode: always 4
+    room_of(&r, &row, 3, g, 80);
+    press_(&r, &row, 0, BTN_UP); press_(&r, &row, 0, BTN_A); step_(&r, &row, 30); assert(r.picker == 1);
+    for (int k = 0; k < 3; k++) press_(&r, &row, 0, BTN_RIGHT);
+    assert(r.focus == 3); press_(&r, &row, 0, BTN_A); assert(r.picking == 3 && r.pick == 0 && !r.setup);
+    press_(&r, &row, 1, BTN_RIGHT); assert(!r.setup); // only the picker
+    press_(&r, &row, 0, BTN_RIGHT); assert(r.setup == 1);
+    press_(&r, &row, 0, BTN_DOWN); press_(&r, &row, 0, BTN_RIGHT); assert(r.pick == 1 && r.team_mode == 2); // the teams row: 3 people may choose
+    press_(&r, &row, 0, BTN_LEFT); assert(r.team_mode == 1);
+    press_(&r, &row, 0, BTN_A); assert(r.picking == 0 && r.setup == 1);
+    press_(&r, &row, 0, BTN_RIGHT); press_(&r, &row, 0, BTN_A); // Start!
+    for (int f = 0; f < 300 && r.phase != HOWTO; f++) room_step(&r, &row);
+    const CurlHead *cg = (const CurlHead *)r.state;
+    assert(r.phase == HOWTO && r.m.setup == 1 && cg->turns == 16);
+    room_of(&r, &row, 2, PARTY, 81); r.setup = 1; // a Party: Curling as its second game
+    cabinet_start(&r, &row);
+    int curl_seen = 0;
+    for (int f = 0; f < 60 * 60 * 3 && r.phase != PODIUM && !curl_seen; f++) {
+        if (r.phase == RESULT && r.party_at == 0) r.used = ~(1 << g);
+        party_step(&r, &row, 2, 0);
+        if (r.phase == HOWTO && r.game == g) { assert(r.m.setup == 0 && cg->turns == 8); curl_seen = 1; }
+    }
+    assert(curl_seen);
+    printf("  ok: Curling's Setup: the picker chooses 8 stones a team (16 an end), the teams too; Party Mode plays 4\n");
+}
 static void even_team_stories(void) {
     static Room r;
     Row row;
@@ -3015,7 +3110,7 @@ int main(int argc, char **argv) {
             test_teams = 0;
         }
         if (!strcmp(d->name, "Ping Pong")) { pong_picks(); pong_hold(); pong_finish(); pong_idle(); pong_attack(); }
-        if (!strcmp(d->name, "Curling")) curling_pairs();
+        if (!strcmp(d->name, "Curling")) { curling_pairs(); curling_teams(g); }
         if (!strcmp(d->name, "Snow Brawl")) brawl_lift();
         if (!strcmp(d->name, "Snowball Dodge")) dodge_blizzard();
         if (!strcmp(d->name, "Stop the Clock")) clock_stories();

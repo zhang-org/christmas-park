@@ -1,5 +1,6 @@
 // Curling, like real curling (0134): two teams, red and blue, 1 against 1 or 2 against 2 (2 or 4 people), seen from above.
 // Every end each team slides 4 stones, the teams taking turns (1 v 1: 4 stones each; 2 v 2: 2 each, one after the other: each throws 2 in a row, the teams still taking turns).
+// Setup at the cabinet (0157, m->setup): 8 stones a team instead, like real curling (16 on the ice an end; 1 v 1: 8 each; 2 v 2: 4 each, still 2 in a row). Party Mode: always 4.
 // Someone who leaves in 2 v 2: their teammate throws the rest of their stones, also the one they were about to throw.
 // On your turn: up and down aim, left and right pick the curl (very strong, strong and plain left, straight, and the same
 // to the right: 7 choices). A dotted line shows where the stone goes, bending with the curl, with an arrow at its end.
@@ -7,24 +8,25 @@
 // stops. The stone curls as it slides. While your team's stone slides, mash B to sweep: it slows down a little less.
 // Stones bump each other, and can be knocked out. A stone that stops before the red line is taken away, and one that
 // touches the boards or goes past the back line is out.
-// After the 8 stones of an end, only the team with the stone closest to the middle scores: 1 point for each of its stones
-// in the rings (touching the blue ring counts) that is closer than the other team's closest. The team that didn't score
+// After the 8 (or 16) stones of an end, only the team with the stone closest to the middle scores: 1 point for each of its stones
+// in the rings (touching the blue ring counts; the house is 20% bigger since 0157: blue ring 36 px) that is closer than the other team's closest. The team that didn't score
 // throws last in the next end (the last stone is the best one); with no score, the team that threw last keeps that.
 // The first end's last stone is random. 2 ends. Ties are a shared place.
-// A turn that nobody plays is skipped after 12 seconds, so a game never waits for ever. Its last 5 seconds count down for
+// Each end starts with a box (the end, who throws last, 2 v 2: the order); the first turn only starts when it's gone (0157).
+// A turn that nobody plays is skipped after 20 seconds (12 before 0157), so a game never waits for ever. Its last 5 seconds count down for
 // everyone (0137): a big blinking number over the thrower, "Hold A now! Skipped in 3" on the thrower's line, and "Bo is
 // skipped in 3" on everyone else's, with a tick each second for the thrower in the last 3, so nobody is surprised.
 // A let go of A is judged by the frame it was made (0134's button delay, m->lag).
 #include "../park.h"
 
 #define S 4096 // positions: 1/4096 of a pixel
-enum { TOP = 24, BOT = 152, MIDY = 88, STARTX = 26, HOG = 110, TEE = 188, BACK = 222, R = 5, RING3 = 8, RING2 = 19, RING1 = 30, AIMX = TEE - STARTX };
+enum { TOP = 24, BOT = 152, MIDY = 88, STARTX = 26, HOG = 110, TEE = 182, BACK = 222, R = 5, RING3 = 10, RING2 = 23, RING1 = 36, AIMX = TEE - STARTX };
 enum { CURL = 6, CURLMAX = 3, CURL3 = 20 }; // CURL: the sideways push each frame for each step of curl, 1/4096 px; the strongest (3) pushes CURL3.
                                             // Strong (2) bends about 20 px by the target, very strong about 33
-enum { FR = 48, FR_SWEEP = 40, SWEEP = 10, CHARGE = 10, FULL = 1000, THINK = 12 * 60, HURRY = 5 * 60, LONGEST = 16 * 60, SETTLE = 40, AIMMAX = 96 };
+enum { FR = 48, FR_SWEEP = 40, SWEEP = 10, CHARGE = 10, FULL = 1000, THINK = 20 * 60, HURRY = 5 * 60, LONGEST = 16 * 60, SETTLE = 40, AIMMAX = 96 };
 // FR: how much a stone slows each frame (FR_SWEEP while swept). CHARGE: the marker per frame, of FULL (15 before 0134). THINK: frames for a turn,
 // HURRY: its last frames, when everyone sees the countdown
-enum { STONES = 4, MAXS = 2 * STONES, ENDS = 2 }; // stones per team in an end
+enum { STONES = 4, STONES_REAL = 8, MAXS = 2 * STONES_REAL, ENDS = 2 }; // stones per team in an end: STONES, or STONES_REAL with Setup's "8 a team" (m->setup, 0157)
 enum { AIM, SLIDE, SCORE };
 enum { NEWS_NONE, NEWS_SHORT, NEWS_OUT, NEWS_SLOW };
 
@@ -98,6 +100,11 @@ static int thrower_for(const Curl *g, const Match *m, int i) {
     return n ? list[(k / 2 + g->end) % n] : -1;
 }
 static int same_side(const Curl *g, int p, int q) { return p == q || (p >= 0 && q >= 0 && g->side[p] == g->side[q]); }
+static int team_size(const Curl *g, const Match *m, int team) { int n = 0; for (int p = 0; p < MAXP; p++) n += m->here[p] && g->side[p] == team; return n; }
+// The box at the start of each end ("End 1 of 2", who throws last, 2 v 2: the order) stays this long; the first turn waits for it (0157):
+// no aiming, no power, and its 20 s clock only starts once the box is gone
+static int box_frames(const Curl *g, const Match *m) { return team_size(g, m, 0) > 1 || team_size(g, m, 1) > 1 ? 200 : 120; }
+static int boxed(const Curl *g, const Match *m) { return g->phase == AIM && m->tick - g->end_at < box_frames(g, m); }
 
 static void begin_score(Curl *g, Match *m) {
     g->phase = SCORE; g->t = 0;
@@ -147,7 +154,7 @@ static void begin_end(Curl *g, Match *m) {
     g->count = 0;
     g->end_at = m->tick;
     if (g->end == 0) g->lead = rnd(m, 2);
-    g->turns = MAXS;
+    g->turns = 2 * (m->setup ? STONES_REAL : STONES);
     for (int i = 0; i < g->turns; i++) g->order[i] = (int8_t)(i % 2 ? !g->lead : g->lead);
     g->turn = -1;
     next_turn(g, m);
@@ -263,6 +270,7 @@ static void slide_step(Curl *g, Match *m) {
 static void step(void *state, Match *m) {
     Curl *g = state;
     if (m->over) return;
+    if (boxed(g, m)) return; // the end's box is up: the turn hasn't started (0157)
     g->t++;
     if (g->phase == AIM) aim_step(g, m);
     else if (g->phase == SLIDE) slide_step(g, m);
@@ -321,7 +329,6 @@ static void team_name(const Curl *g, const Match *m, int team, int me, char *t, 
     else if (n == 1) snprintf(t, size, "%s", names[m->who[who]]);
     else snprintf(t, size, "%s team", team ? "Blue" : "Red");
 }
-static int team_size(const Curl *g, const Match *m, int team) { int n = 0; for (int p = 0; p < MAXP; p++) n += m->here[p] && g->side[p] == team; return n; }
 // 0148: the order in a team of 2 this end, for the box at its start: "Red: Bo, then Cher" (you: "You"). 0: one person, nothing to say
 static int order_line(const Curl *g, const Match *m, int team, int me, char *t, int size) {
     int list[MAXP], n = 0;
@@ -356,7 +363,10 @@ static void draw_scores(const Curl *g, const Match *m, int me) {
         for (int i = 0; i < g->count; i++) lit |= g->phase == SCORE && g->s[i].pts && g->s[i].team == k && g->t >= g->s[i].at && g->t < g->s[i].at + 60;
         text_at(x0 + 19, cy, t, lit ? YELLOW : WHITE);
         if (me >= 0 && m->here[me] && g->side[me] == k) text_at(x0 + 24 + text_width(t), cy, "(you)", WHITE);
-        for (int i = 0, n = stones_left(g, k); i < n; i++) disc(x0 + 114 - i * 6, cy, 2, 2, team_color(k)); // stones left this end
+        for (int i = 0, n = stones_left(g, k); i < n; i++) { // stones left this end; 8 a team (0157): two rows of 4
+            if (g->turns > 2 * STONES) disc(x0 + 114 - i % 4 * 6, cy - 3 + i / 4 * 6, 2, 2, team_color(k));
+            else disc(x0 + 114 - i * 6, cy, 2, 2, team_color(k));
+        }
     }
 }
 
@@ -401,26 +411,27 @@ static void draw(const void *state, const Match *m, int me) {
     }
     // points: a close look at the rings, the other team's closest stone as a circle, and the points one by one, closest first
     if (g->phase == SCORE) {
-        enum { Z = 2, CX = 120 };
+        enum { CX = 120 };
+#define ZM(v) ((v) * 5 / 3) // the close look: 5/3 as big (2 before the house grew in 0157), so the blue ring still fits the ice
         rect(0, TOP, GW, BOT - TOP, ICE);
         shade(0, TOP, GW, BOT - TOP, RGB(40, 64, 120), 4);
-        draw_house(CX, MIDY, RING1 * Z, RING2 * Z, RING3 * Z);
+        draw_house(CX, MIDY, ZM(RING1), ZM(RING2), ZM(RING3));
         line(CX, TOP, CX, BOT - 1, RGB(120, 136, 168));
         line(0, MIDY, GW - 1, MIDY, RGB(120, 136, 168));
-        rect(CX + (BACK - TEE) * Z, TOP, 2, BOT - TOP, RGB(56, 72, 136));
-        int ring = (g->beat - 1) * Z / S;
+        rect(CX + ZM(BACK - TEE), TOP, 2, BOT - TOP, RGB(56, 72, 136));
+        int ring = ZM(g->beat - 1) / S;
         if (g->t >= 30 && g->scored >= 0 && g->beat && ring <= MIDY - TOP - 2) { ellipse(CX, MIDY, ring - 1, ring - 1, RGB(40, 40, 56)); ellipse(CX, MIDY, ring, ring, 0xFFFF); ellipse(CX, MIDY, ring + 1, ring + 1, RGB(40, 40, 56)); }
         for (int i = 0; i < g->count; i++) {
             const Stone *s = &g->s[i];
-            int x = CX + (s->x - TEE * S) * Z / S, y = MIDY + (s->y - MIDY * S) * Z / S;
-            if (!s->live || y < TOP + R * Z || y > BOT - R * Z || x < -R * Z || x > GW + R * Z) continue;
+            int x = CX + ZM(s->x - TEE * S) / S, y = MIDY + ZM(s->y - MIDY * S) / S;
+            if (!s->live || y < TOP + ZM(R) || y > BOT - ZM(R) || x < -ZM(R) || x > GW + ZM(R)) continue;
             int keep = in_house(s) && (s->pts || g->scored < 0 || s->team != g->scored); // grey: out of the rings, or the scoring team's stones outside the circle
-            stone_r(x, y, R * Z, team_color(s->team), team_shade(s->team), me >= 0 && s->owner == me, g->t >= 30 && !keep);
+            stone_r(x, y, ZM(R), team_color(s->team), team_shade(s->team), me >= 0 && s->owner == me, g->t >= 30 && !keep);
         }
         for (int i = 0; i < g->count; i++) {
             const Stone *s = &g->s[i];
             if (!s->live || !s->pts || g->t < s->at) continue;
-            int x = CX + (s->x - TEE * S) * Z / S, y = MIDY + (s->y - MIDY * S) * Z / S - 14 - (g->t - s->at < 8 ? 8 - (g->t - s->at) : 0), w = text_width("+1") + 4;
+            int x = CX + ZM(s->x - TEE * S) / S, y = MIDY + ZM(s->y - MIDY * S) / S - 14 - (g->t - s->at < 8 ? 8 - (g->t - s->at) : 0), w = text_width("+1") + 4;
             rect(x - w / 2, y - 5, w, 11, s->shot ? RGB(176, 32, 48) : RGB(32, 40, 72));
             text(x, y, "+1", s->shot ? YELLOW : WHITE);
         }
@@ -454,7 +465,7 @@ static void draw(const void *state, const Match *m, int me) {
     char order[2][48]; // 2 v 2 (0148): who of each team throws first, so nobody wonders whose turn it is
     int lines = 0, wide = 128;
     for (int k = 0; k < 2; k++) if (order_line(g, m, k, me, order[lines], sizeof order[lines])) { if (text_width(order[lines]) > wide) wide = text_width(order[lines]); lines++; }
-    if (m->tick - g->end_at < (lines ? 200 : 120) && g->phase == AIM) {
+    if (boxed(g, m)) { // its length: box_frames(), the same as lines != 0
         int gap = lines ? 12 : 15; // closer lines with the order: clear of the news above and the GO! below
         int bw = (wide + 24 + 7) / 8 * 8; // box() draws whole 8 px tiles: round up, so the border is at least 12 px from the text
         if (bw > GW - 8) bw = GW - 8;
@@ -478,6 +489,7 @@ static void draw(const void *state, const Match *m, int me) {
     // what to do
     if (mine_turn && g->phase == AIM && hurry) { snprintf(t, sizeof t, "Hold A now! Skipped in %d", (THINK - g->t + 59) / 60); text_at(6, BOT - 9, t, RED); }
     else if (hurry) { snprintf(t, sizeof t, "%s is skipped in %d", names[m->who[p]], (THINK - g->t + 59) / 60); text_at(6, BOT - 9, t, RED); }
+    else if (mine_turn && g->phase == AIM && boxed(g, m)) text_at(6, BOT - 9, "Get ready!", DARK);
     else if (mine_turn && g->phase == AIM) text_at(6, BOT - 9, g->charging ? "Let go of A to slide!" : "+: Aim, curl   Hold A: Power", g->charging ? RED : DARK);
     else if (g->phase == SLIDE && me >= 0 && m->here[me] && same_side(g, me, g->thrower) && g->sliding >= 0 && g->s[g->sliding].live && (g->s[g->sliding].vx || g->s[g->sliding].vy))
         text_at(6, BOT - 9, "B B B: Sweep!", RED);
@@ -541,7 +553,8 @@ static int player(const Curl *g, const Match *m, int p, int aim_err, int power_e
 }
 // How good it is this game (0144): cpu_form() (f, -2 to 2) makes each step aim and throw about 1/8 closer (or farther off)
 static int cpu(const void *state, const Match *m, int p) { int f = cpu_form(m, p); return player(state, m, p, 28 - f * 28 / 8, 130 - f * 130 / 8, 5, -1); }
-static int demo(const void *state, const Match *m, int p, int line) { return player(state, m, p, 12, 50, 0, line); }
+#define DEMO_SKIP 0x8000 // room.c fast-forwards the how-to while seat 0's demo returns this
+static int demo(const void *state, const Match *m, int p, int line) { return player(state, m, p, 12, 50, 0, line) | (!p && boxed(state, m) ? DEMO_SKIP : 0); } // the how-to skips the end's box
 
 static int fun(const void *state, const Match *m, char *t, int size) { // the closest stone of the game
     const Curl *g = state;
@@ -552,7 +565,9 @@ static int fun(const void *state, const Match *m, char *t, int size) { // the cl
     return 1;
 }
 
-// TEAMS_ALWAYS: red against blue, 1 v 1 or 2 v 2. .balance: 3 people in random teams get a CPU, so it's 2 v 2. .even: always random teams, so never 2 v 1 or 3 v 1
+// TEAMS_ALWAYS: red against blue, 1 v 1 or 2 v 2. .balance: 3 people in random teams get a CPU, so it's 2 v 2. .even: never 2 v 1 or 3 v 1; with 3 or 4 (CPUs count)
+// the teams may be chosen by hand (0157): at most 2 on a team, and CPUs fill the smaller one
 const GameDef game_curling = { "Curling", "Slide closest to the middle!", { "+: Up/Down aim, Left/Right curl", "A: Hold, let go to slide", "B: Mash to sweep it farther" },
                              4, 0, SONG_BIGBALL, GAME(Curl), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "points",
-                             .own = "points", .balance = 1, .even = 1, .fun = fun };
+                             .own = "points", .balance = 1, .even = 1, .fun = fun,
+                             .setup_row = "Stones", .setup_of = { "4 a team", "8 a team" }, .setup_about = { "Quick: 8 stones an end", "Like real curling: 16 an end" } };

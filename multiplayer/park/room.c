@@ -23,7 +23,7 @@ static const char *const *how_lines(const Room *r) { const GameDef *d = games[r-
 static const char *goal_in(int c, int teams) { return teams && c != PARTY && !(c & ENDLESS) && games[c]->team_goal ? games[c]->team_goal : game_goal(c); } // played in teams: GameDef.team_goal
 static void party_label(const Room *r, char *t, int size) { snprintf(t, size, r->party_at >= lengths[r->party] ? "Decider!" : "%d of %d", r->party_at + 1, lengths[r->party]); } // "2 of 5", top left
 static int together(const Room *r) { return r->m.endless || games[r->game]->together; }
-static void choose(Room *r, int c) { r->game = PLAIN(c); r->endless = c != PARTY && c & ENDLESS && games[r->game]->endless; }
+static void choose(Room *r, int c) { if (PLAIN(c) != r->game) r->setup = 0; r->game = PLAIN(c); r->endless = c != PARTY && c & ENDLESS && games[r->game]->endless; }
 int color_of(const Match *m, int p) { return m->teams ? m->team[p] ? RGB(56, 112, 232) : RGB(224, 56, 56) : seat_color[p]; }
 int shade_of(const Match *m, int p) { return m->teams ? m->team[p] ? RGB(24, 56, 144) : RGB(136, 24, 32) : seat_shade[p]; }
 int team_count(const Match *m, int team) { int n = 0; for (int p = 0; p < MAXP; p++) n += m->here[p] && m->team[p] == team; return n; }
@@ -298,8 +298,9 @@ static void limit_teams(Room *r, int cap) { // a last resort (.add_up, Team Part
         r->seat[p].side = !b;
     }
 }
+static int fills(const Room *r) { return r->game < game_count && (games[r->game]->add_up || games[r->game]->even); } // CPUs even out also teams chosen by hand: .add_up (0142), and Curling (.even, 0157)
 static int team_cap(const Room *r) { // the most on one team chosen by hand: half of who fits, when CPUs even the teams (0142); MAXP: uneven is fine (0132)
-    return r->game == PARTY ? r->party_teams ? PARTY_MAX / 2 : MAXP : games[r->game]->add_up ? (games[r->game]->max + 1) / 2 : MAXP;
+    return r->game == PARTY ? r->party_teams ? PARTY_MAX / 2 : MAXP : fills(r) ? (games[r->game]->max + 1) / 2 : MAXP;
 }
 static int teams_fit(const Room *r) { return sides(r, 0) <= team_cap(r) && sides(r, 1) <= team_cap(r); } // the teams screen can start (0143): nobody is moved at random
 static void random_teams(Room *r) {
@@ -335,7 +336,8 @@ static void sit_down(Room *r, int p) { // someone on a break (0148) sits on a fr
 static int team_mode(const Room *r) {
     int can = r->game == PARTY || r->endless ? TEAMS_NO : games[r->game]->teams;
     if (can == TEAMS_ALWAYS && games[r->game]->duel && people(r) <= 2) return 0; // Ping Pong (0146): 2 people play plain 1 v 1
-    return can == TEAMS_ALWAYS ? r->team_mode == 2 && !games[r->game]->even ? 2 : 1 : can == TEAMS_CAN && people(r) > 2 ? r->team_mode : 0;
+    if (can == TEAMS_ALWAYS && games[r->game]->even) return r->team_mode == 2 && people(r) > 2 ? 2 : 1; // Curling (0157): chosen by hand once 2 v 2 can be (3 or 4 with the CPUs); CPUs even them out (fills())
+    return can == TEAMS_ALWAYS ? r->team_mode == 2 ? 2 : 1 : can == TEAMS_CAN && people(r) > 2 ? r->team_mode : 0;
 }
 static void open_game(Room *r, int teams) { // teams: 0 none, 1 random, 2 chosen by hand, 3 the same teams as last time ("Play again", 0134, and a Team Party's games)
     Match *m = &r->m;
@@ -347,11 +349,12 @@ static void open_game(Room *r, int teams) { // teams: 0 none, 1 random, 2 chosen
         while (!in_round(r, p) || skip--) p++;
         r->seat[p].side = b;
     }
-    if (teams && games[r->game]->add_up && r->party_at < 0) { if (teams == 3) trim_extras(r, EXTRA_GAME); limit_teams(r, team_cap(r)); even_up(r, EXTRA_GAME, games[r->game]->max); } // a game that adds up (0142): CPUs even out also teams chosen by hand
+    if (teams && fills(r) && r->party_at < 0) { if (teams == 3) trim_extras(r, EXTRA_GAME); limit_teams(r, team_cap(r)); even_up(r, EXTRA_GAME, games[r->game]->max); } // a game that adds up (0142): CPUs even out also teams chosen by hand
                                                                                                                                         // (limit_teams: only when people joined since the teams screen, 0143)
     m->teams = teams != 0;
     m->endless = r->endless && r->party_at < 0;
     m->boss = r->boss; // the host's powers, for a game screen that one person moves on (park.h)
+    m->setup = r->party_at < 0 && r->game < game_count && games[r->game]->setup_row ? r->setup : 0; // 0157: Party Mode plays the default (quick games)
     m->points = 0;
     r->run = (int32_t)(m->seed ^ (uint32_t)r->frame * 2654435761u); r->crew = r->bots = 0;
     m->luck = r->run;
@@ -433,7 +436,7 @@ static void play_again(Room *r) { // "Play again" (0134): the same game with the
     if (shuffle) drop_extras(r, 0); // the CPU that evened out the old teams makes room
     if (people(r) < least(choice(r)) || people(r) > lobby_size(r->game)) { r->news = people(r) < least(choice(r)) ? NOT_ENOUGH : TOO_MANY; r->news_at = r->frame; to_lobby(r); return; } // the news says why they are back in the park
     if (shuffle) { even_out(r); spread_people(r); balance(r); }
-    if (r->m.teams && games[r->game]->even && sides(r, 0) != sides(r, 1)) { r->news = NO_FIT; r->news_at = r->frame; to_lobby(r); return; } // Curling: never uneven
+    if (r->m.teams && games[r->game]->even && team_mode(r) != 2 && sides(r, 0) != sides(r, 1)) { r->news = NO_FIT; r->news_at = r->frame; to_lobby(r); return; } // Curling: never uneven
     if (games[r->game]->duel) { // Ping Pong (0146): 2 people play 1 v 1, more in teams. When that changed on the way: random teams, or 1 v 1 without the CPU that evened them out
         int real = people(r);
         for (int p = 0; p < MAXP; p++) real -= r->seat[p].on && r->seat[p].extra == EXTRA_GAME;
@@ -483,11 +486,14 @@ static void wish(Room *r, int p, int b) {
 static void played(Room *r, int c) { for (int p = 0; p < MAXP; p++) if (r->seat[p].wish == c + 1) r->seat[p].wish = 0; }
 static int fill_to(const Room *r) { return lobby_size(r->game); } // R among the CPUs: as many as fit
 // The picker's buttons at the cabinet: start, pick a game, CPUs, and sometimes how long (Party Mode) or which teams
-static int buttons(const Room *r) {
+static int teams_button(const Room *r) { // the teams can be changed now: random or chosen (and none in a TEAMS_CAN game)
     int can = r->game == PARTY || r->endless ? TEAMS_NO : games[r->game]->teams;
-    if (can == TEAMS_ALWAYS && games[r->game]->even) return 3; // always random, even teams: nothing to change
-    return r->game == PARTY || (can == TEAMS_ALWAYS && team_mode(r)) || (can == TEAMS_CAN && people(r) > 2) ? 4 : 3; // team_mode: .duel with 2 people has no teams (0146)
+    if (can == TEAMS_ALWAYS && games[r->game]->even && people(r) <= 2) return 0; // Curling with 2: 1 v 1, nothing to change (0157: 3 or 4 may choose the teams)
+    return (can == TEAMS_ALWAYS && team_mode(r)) || (can == TEAMS_CAN && people(r) > 2); // team_mode: .duel with 2 people has no teams (0146)
 }
+static int has_setup(const Room *r) { return r->game < game_count && !r->endless && games[r->game]->setup_row; } // 0157: a Setup button (Curling's stones), the teams in it too
+static int buttons(const Room *r) { return r->game == PARTY || has_setup(r) || teams_button(r) ? 4 : 3; }
+static void change_teams(Room *r) { r->team_mode = games[r->game]->teams == TEAMS_ALWAYS ? 3 - team_mode(r) : (team_mode(r) + 1) % 3; }
 static int can_start(const Room *r) { return people(r) >= least(choice(r)) && people(r) <= lobby_size(r->game) && choosing(r) < 0; }
 static void start_game(Room *r, int p) { // Start! at the cabinet: "GAME starts in 3..." on every map first (0145)
     if (r->timer < 30) return; // a second tap of the button that opened the lobby
@@ -512,6 +518,15 @@ static void hand_off(Room *r, int was);
 static void cabinet(Room *r, int me, int press) { // the picker's buttons: the old host's menu (0145)
     Match *m = &r->m;
     if (r->starting) { if (press & BTN_B) { r->starting = 0; not_late(r); sfx(m, SFX_BACK, EVERYONE); } return; } // only B: they changed their mind
+    if (r->picking == 3 && r->game != PARTY) { // 0157: a game's Setup, like Party Mode's: its own row (Curling's stones), then the teams if they can change now
+        int rows = 1 + teams_button(r);
+        if (r->pick >= rows) r->pick = 0; // the teams row went: fewer people
+        if (press & (BTN_UP | BTN_DOWN) && rows > 1) { r->pick = !r->pick; sfx(m, SFX_SELECT, me); }
+        else if (press & (BTN_LEFT | BTN_RIGHT) && !r->pick) { r->setup = !r->setup; sfx(m, SFX_SELECT, EVERYONE); }
+        else if (press & (BTN_LEFT | BTN_RIGHT)) { change_teams(r); sfx(m, SFX_SELECT, EVERYONE); }
+        else if (press & (BTN_A | BTN_B)) { r->picking = 0; sfx(m, press & BTN_A ? SFX_CONFIRM : SFX_BACK, me); }
+        return;
+    }
     if (r->picking == 3) { // Party Mode's settings (0142): Up/Down a row, Left/Right its value: how many games, and the teams. A or B: done
         int step = press & BTN_LEFT ? 2 : press & BTN_RIGHT ? 1 : 0;
         if (press & (BTN_UP | BTN_DOWN)) { r->pick = !r->pick; sfx(m, SFX_SELECT, me); }
@@ -565,8 +580,8 @@ static void cabinet(Room *r, int me, int press) { // the picker's buttons: the o
     else if (!r->focus) start_game(r, me);
     else if (r->focus == 1) { r->picking = 1; r->pick = choice(r); int list[48], n = grid_list(r->tab, 0, list); if (!n || list[grid_find(list, n, r->pick)] != r->pick) r->tab = TAB_ALL; sfx(m, SFX_CONFIRM, me); }
     else {
-        if (r->game == PARTY) { r->picking = 3; r->pick = 0; sfx(m, SFX_CONFIRM, me); return; } // its settings (0142)
-        else r->team_mode = games[r->game]->teams == TEAMS_ALWAYS ? 3 - team_mode(r) : (team_mode(r) + 1) % 3;
+        if (r->game == PARTY || has_setup(r)) { r->picking = 3; r->pick = 0; sfx(m, SFX_CONFIRM, me); return; } // its settings (0142; a game's Setup, 0157)
+        else change_teams(r);
         sfx(m, SFX_SELECT, EVERYONE);
     }
 }
@@ -1482,6 +1497,30 @@ static void party_settings(const Room *r) { // the host's box over the lobby (01
     text(120, 132, about[r->party_teams], DARK);
     ui_hint("+: Change  A: Done");
 }
+static void game_settings(const Room *r) { // 0157: a game's Setup (Curling's stones), the same box as Party Mode's; the teams row when they can change now
+    const GameDef *d = games[r->game];
+    char t[40];
+    int rows = 1 + teams_button(r), on_row = r->pick < rows ? r->pick : 0;
+    box(16, 56, 208, 88);
+    snprintf(t, sizeof t, "%s setup", d->name); text(120, 67, t, RED);
+    for (int i = 0; i < rows; i++) {
+        int y = 88 + i * 22, on = on_row == i;
+        snprintf(t, sizeof t, "%s", i ? how[team_mode(r)] : d->setup_of[r->setup & 1]);
+        if (on) rect(22, y - 9, 196, 19, RGB(255, 228, 136));
+        text_at(30, y, i ? "Teams" : d->setup_row, DARK);
+        text(152, y, t, on ? RED : DARK);
+        if (on) { text(152 - text_width(t) / 2 - 10, y, "<", RED); text(152 + text_width(t) / 2 + 10, y, ">", RED); }
+    }
+    text(120, 132, on_row ? team_mode(r) == 2 ? "Everyone chooses a team" : "Random teams" : d->setup_about[r->setup & 1], DARK);
+    ui_hint(rows > 1 ? "+: Change  A: Done" : "Left/Right: Change  A: Done");
+}
+static void settings(const Room *r) { if (r->game == PARTY) party_settings(r); else game_settings(r); }
+static const char *game_hint(const Room *r) { // 0157: "A: Setup: 4 stones a team, random teams"
+    static char t[64];
+    int n = snprintf(t, sizeof t, "A: Setup: %s", games[r->game]->setup_of[r->setup & 1]);
+    if (teams_button(r)) snprintf(t + n, sizeof t - n, ", %s", team_mode(r) == 2 ? "choose teams" : "random teams");
+    return t;
+}
 static const char *party_hint(const Room *r) { static char t[64]; snprintf(t, sizeof t, "A: Setup: %d games, %s", lengths[r->party], r->party_teams ? r->party_teams == 1 ? "random teams" : "choose teams" : "no teams"); return t; } // 0152
 // The game cabinet's menu (0145): the old host's lobby. Everyone in the room is on the character grid; the picker has the row of buttons. Anyone else
 // who looks sees the picker's cursor, "NAME is picking", and wishes with A
@@ -1549,7 +1588,7 @@ static void draw_cabinet(const Room *r, int me) {
     else if (gone) snprintf(t, sizeof t, "Waiting for %s...", who_are(r, gone));
     else t[0] = 0;
     const char *label[4] = { "Start!", "Games", "CPUs", how[team_mode(r)] };
-    if (r->game == PARTY) { snprintf(len, sizeof len, "Setup"); label[3] = len; } // how many games, and the teams (0142), behind "Setup" (0152: "5 games" hid the teams)
+    if (r->game == PARTY || has_setup(r)) { snprintf(len, sizeof len, "Setup"); label[3] = len; } // how many games, and the teams (0142), behind "Setup" (0152: "5 games" hid the teams)
     int all = buttons(r), pad = 12, gap = 6, sum = 0, x;
     for (int i = 0; i < all; i++) sum += text_width(label[i]);
     if (sum + all * pad + (all - 1) * gap > 228) pad = 10, gap = 4; // "Random teams" and "Choose teams": a little tighter, so all four fit
@@ -1562,7 +1601,7 @@ static void draw_cabinet(const Room *r, int me) {
     }
     if (!host) { // watching: what the picker does. After a minute without a button from them: hold A to go on for them (0148)
         snprintf(t, sizeof t, can_take(r, me) ? "Hold A: go on for %s  B: Back" : "%s is picking  B: Back", picker); // in the hint line: over the tiles it hid the bottom row's names
-        if (r->picking == 3) party_settings(r);
+        if (r->picking == 3) settings(r);
         ui_hint(t);
         if (can_take(r, me)) hold_bar();
         return;
@@ -1574,8 +1613,8 @@ static void draw_cabinet(const Room *r, int me) {
         if (more) snprintf(t + strlen(t), 20, "  R: Fill to %d", fill_to(r));
         ui_hint(t);
     }
-    else if (r->picking == 3) party_settings(r);
-    else ui_hint(r->focus == 1 ? "A: See all games  B: Close" : r->focus == 2 ? "A: Let the Miyoo play some characters" : r->focus == 3 && all > 3 ? r->game == PARTY ? party_hint(r) : team_mode(r) == 2 ? "Everyone chooses a team  A: Change" : team_mode(r) ? "Random teams  A: Change" : "Everyone for themselves  A: Change" :
+    else if (r->picking == 3) settings(r);
+    else ui_hint(r->focus == 1 ? "A: See all games  B: Close" : r->focus == 2 ? "A: Let the Miyoo play some characters" : r->focus == 3 && all > 3 ? r->game == PARTY ? party_hint(r) : has_setup(r) ? game_hint(r) : team_mode(r) == 2 ? "Everyone chooses a team  A: Change" : team_mode(r) ? "Random teams  A: Change" : "Everyone for themselves  A: Change" :
             t[0] ? t : n < few ? "Alone? Press Up to add CPUs" : r->endless ? "A: Start  B: Close  Y: Top 5" : "A: Start  B: Close  START: Menu");
 }
 static const char *const cabinet_rows[37] = { // the game cabinet (0145), our own: a marquee, the screen, the buttons and the coin door. 26x37, its feet on the cell's bottom

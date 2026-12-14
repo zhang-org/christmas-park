@@ -43,6 +43,18 @@ Open a room, press A at the game cabinet in front of the tree, choose CPUs and p
 - Teams: are 2 against 1 and 3 against 2 fair?
 - Hand it to someone who never played, and say nothing. Where do they get stuck?
 
+## New in version 29: Adam's v2.7.0 feedback (0157)
+
+Version 28 Miyoos can't join version 29 rooms.
+1. **Volleyball, late A:** let the ball go just past your head, then press A. It should still bump or set (up to about 0.13 s late). The ball may snap back a little to your hands.
+2. **Volleyball, mashing:** mash A the whole rally. After two misses in a row you can't swing for 1/3 s, so mashing should lose to pressing on time. One early press and a quick second press should still work.
+3. **Volleyball, gold:** jump by the net. The ball should glow gold while you're at the top of your jump, and A then gives "Smash!".
+4. **Stop the Clock:** the last digit on the board should run (.01, .03, .05, ...), not stay at 0.
+5. **Curling, Setup:** pick Curling at the cabinet and open Setup. Choose 4 or 8 stones a team (4 is the default, and Party Mode always plays 4). With 8, an end has 16 stones.
+6. **Curling, teams:** with 2 people and 2 CPUs, Setup lets you choose the teams: both of you against the CPUs, or each with a CPU. Chosen teams are always 2 v 2.
+7. **Curling, start of each end:** the "End 1 of 2" box comes up, and nobody's turn or clock starts until it's gone ("Get ready!").
+8. **Curling, house and timer:** the rings are bigger (about 20%), and a turn is skipped after 20 s instead of 12.
+
 ## New in version 28 (v2.7.0): Snow Volleyball on a slow link
 
 Decision 0154. Version 27 Miyoos can't join version 28 rooms. Best on the Server with Adam on the East Coast and Charly in California (your buttons arrive about 80 ms late there). On one Miyoo nothing changes. On Nearby and LAN (a little delay) it should feel more like one Miyoo than before: say if hitting there now feels too easy.
@@ -261,7 +273,7 @@ Everything below was tuned with bots only. **The big question for every game: do
 13. **Snow Brawl** (Versus, up to 10): A hits, hold A for a big hit, B jumps twice, Up+A flies you back up, Down+A stomps. Presents give a snowball. Does it feel like a fighter? Can you find yourself with 10? Does the CPU fight back but still fall sometimes?
 14. **Skate Race:** Left/Right in the green part of the bar, hold A in the lilac corners. Is a race about 50 s? With 10, do skaters step aside to pass?
 15. **Penguin Slide:** hold A to slide, let go to stop just before the red line. With 10, are the 13-pixel lanes still readable?
-16. **Curling:** aim with Up/Down, hold A and let go when the ring is on the middle, mash B to sweep. Do nothing on your turn: "Too slow!" after 12 s.
+16. **Curling:** aim with Up/Down, hold A and let go when the ring is on the middle, mash B to sweep. Do nothing on your turn: "Too slow!" after 20 s (12 s before version 29). Setup at the cabinet: 4 or 8 stones a team; with 3 or 4 you can choose the teams.
 17. **Snow Volleyball** (Teams): walk under the ring; the ball bounces off your head. A by the net: spike. It waits for the server's A.
 18. **Tug of War** (Teams): mash A, B when the ring closes. Mashing fast and steady should give about the same "pulls" on the results.
 19. **Reindeer Relay** (Teams): mash A, press A when your teammate is on the green. With 2 people a reindeer runs the middle leg.
