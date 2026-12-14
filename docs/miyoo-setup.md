@@ -48,6 +48,18 @@ Once per new version of these scripts. Then erase that card and make it again, s
 3. **Battery warning:** unplugged, in Onion's Terminal app (install it with Package Manager), type `echo 14 > /tmp/percBat`, then start the game. Within 25 seconds a yellow line at the bottom left says "Battery low: 14%. Please charge me!" for about 9 seconds.
 4. **Is the guard running?** After playing, `Saves/CurrentProfile/christmas_park_backup/mGBA/new.srm` is on the card.
 
+## Reset a Miyoo over Wi-Fi
+
+To load a new version onto Miyoos that are already set up, or make one like a new gift, without taking the card out: each Miyoo on the same Wi-Fi as the Mac, with SSH on (Onion: Apps, Tweaks, Network, SSH). Mac only for now.
+
+1. Make a card image in an EMPTY folder, as for a new card: `tools/miyoo/make-card.sh "Onion OS Setup" /tmp/card --rom gba/christmas_park.gba --multiplayer multiplayer/park/build/card/ChristmasPark`
+2. For each Miyoo: `tools/miyoo/reset-miyoo.sh /tmp/card <its address>` (`--dry-run` first shows what it would change). It backs up the Miyoo's saves and settings to `~/Downloads/Miyoo/backups/`, makes every file on the card the image's (about 8 minutes over Wi-Fi), checks every file, then asks you to **switch the Miyoo off and on** and checks the gift's settings applied with Wi-Fi still on.
+
+It deletes saves, records, save states, play times, old `ChristmasPark_v*` folders and logs. It keeps what keeps the Miyoo reachable: Onion's SSH and network settings, the networks Christmas Park remembers, its own settings file (Wi-Fi stays on), the swap file and the files Onion mounts while it runs. The Wi-Fi passwords Onion saved are in the Miyoo's own memory, never on the card. It refuses a Miyoo whose Onion differs from the image's.
+
+- **Never `reboot` a Miyoo over SSH:** a Miyoo Mini Plus switches OFF instead, even plugged in. Use POWER.
+- A Miyoo reset this way still has SSH on and knows the networks it was on (your home Wi-Fi). Decide before gifting whether that stays.
+
 ## The save guard
 
 `christmas_park_guard.sh`, in `.tmp_update/startup/` on the card. Onion runs it at every start.
