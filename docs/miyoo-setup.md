@@ -37,7 +37,7 @@ That's a finished card. It never formats or deletes anything, only takes an empt
 
 Volume, brightness and the 15-minute sleep stay as in the setup folder. `--keep-gbc` (`-KeepGbc`) also copies the old Game Boy Color Ping Pong. What isn't copied is listed in `tools/miyoo/card-leave-out.txt`.
 
-**Multiplayer (not released yet).** `--multiplayer multiplayer/park/build/card/ChristmasPark` (`-Multiplayer`) makes Christmas Park open with a Single-player / Multi-player screen. It also makes Settings > Multi-player in the GBA game work (decision 0125). `multiplayer/park/build.sh` makes that folder (Mac only for now). Give the option with `--check` too. Nearby games need no Wi-Fi settings; LAN (called Home Wi-Fi before version 27), Direct (called Far away before version 25) and Server (called Park server before version 27) need the Miyoo connected to Wi-Fi once in Onion's settings.
+**Multiplayer** (in every release since v2.0.0). `--multiplayer multiplayer/park/build/card/ChristmasPark` (`-Multiplayer`) makes Christmas Park open with a Single-player / Multi-player screen. It also makes Settings > Multi-player in the GBA game work (decision 0125). `multiplayer/park/build.sh` makes that folder (Mac only for now). Give the option with `--check` too. Nearby games need no Wi-Fi settings; LAN (called Home Wi-Fi before version 27), Direct (called Far away before version 25) and Server (called Park server before version 27) need the Miyoo connected to Wi-Fi once in Onion's settings.
 
 ## Test one card on a real Miyoo
 
@@ -63,7 +63,7 @@ Saves are kept. Switch off, card in the computer, then:
 - Mac: `tools/miyoo/setup-card.sh /Volumes/ONION --rom gba/christmas_park.gba`
 - Windows: `.\tools\miyoo\setup-card.ps1 E:\ -Rom .\gba\christmas_park.gba`
 
-It puts the new version on the card under the same name (so the save still belongs to it), sets the old version's save states aside as `.old` (**a state from v0.7.2 or older freezes v0.8**), and sets the autosave, the guard and the battery options. It doesn't change the hotkeys, Wi-Fi or menus. Safe to run twice. **Run it again after every Onion update, reinstall or reset.**
+It puts the new version on the card under the same name (so the save still belongs to it), sets the old version's save states aside as `.old` (**a state from an older version can freeze the new one**: a state from v0.7.2 or older freezes v0.8 and later), and sets the autosave, the guard and the battery options. It doesn't change the hotkeys, Wi-Fi or menus. Safe to run twice. **Run it again after every Onion update, reinstall or reset.**
 
 - **Copied the ROM by hand, or the game starts with a frozen or black picture:** run it with `--clear-state` (`-ClearState`).
 - **It says DIFFERENT:** that file overrides the autosave. Set `autosave_interval = "5"` in it and run the script again.

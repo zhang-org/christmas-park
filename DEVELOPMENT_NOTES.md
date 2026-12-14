@@ -1,114 +1,10 @@
-# How we build Game Boy games for the Chromatic
+# Christmas Park development notes
 
-Notes from our first two prototypes, Flappy Friend (Flappy-style) and Ping Pong Pals (table tennis seen from behind the player, Mario Tennis style). They cover the toolchain, the workflow, and the lessons we learned the hard way, so a new game can start from scratch without repeating the mistakes.
+Lessons for the GBA game Christmas Park (`gba/`, Butano): the gotchas we hit, the dev ROM and its test switches, and the picture how-to pages. Build steps are in [README.md](README.md).
 
-> Sections 1-9 are about the old Game Boy Color prototypes (`src/`, GBDK). The GBA game Christmas Park (`gba/`, Butano), which is the gift, is sections 10-12; its build steps are in [README.md](README.md).
+> The section numbers stay as they were, because code comments and decision files cite them ("DEVELOPMENT_NOTES section 10"). Sections 1-6 and 9 were about the old Game Boy Color prototypes (GBDK) and are now in [archive/gbc/NOTES.md](archive/gbc/NOTES.md). Sections 7 and 8 come from those prototypes too, but the lessons apply to every game, so they stay here.
 
 ---
-
-## 1. Target hardware
-
-- **ModRetro Chromatic.** It's Game Boy Color compatible, so we build normal GBC ROMs.
-- **Everdrive-style flash cart** that loads ROMs from a microSD card.
-- We build "GBC-enhanced" ROMs (header flag `0x80`), which still run on an original Game Boy, just without colour.
-- Plain 32 KB ROMs (no memory bank controller, or MBC) have been enough so far. We'll need an MBC once a game outgrows 32 KB, and also for battery saves (see section 7).
-
-## 2. Toolchain
-
-| Tool | What it's for | Where it's installed |
-|---|---|---|
-| [GBDK-2020](https://github.com/gbdk-2020/gbdk-2020) 4.5.0 | C compiler + Game Boy libraries (`lcc`) | `C:\gbdk` |
-| [mGBA](https://mgba.io) 0.10.5 | Emulator for testing, plus tile / sprite / palette viewers | `C:\Program Files\mGBA` |
-
-We picked GBDK because it's C, which is easier to iterate on than assembly. It also has good GBC colour support and ships `png2asset` for turning PNG art into tiles.
-
-Setup on a new Windows PC:
-
-```powershell
-# GBDK: download gbdk-win64.zip from the GitHub releases page and unzip it to C:\gbdk
-# mGBA (the winget id is the author's name, not "mGBA.mGBA"):
-winget install --id JeffreyPfau.mGBA -e
-```
-
-## 3. Project layout
-
-```
-build.ps1          build every game; optionally launch one in mGBA
-deploy.ps1         copy all ROMs to the microSD card
-src/
-  common/          code shared by every game
-    characters.h   family characters: 16x16 faces + names + palettes
-    font.h         5x7 font (0-9, A-Z, < >)
-    gfx.h          helpers: text-art -> tiles, load font, glyph lookup
-    music.h        tiny music player
-  <game>/          one folder per game -> build/<game>.gbc
-    main.c
-    art.h
-    song.h
-build/             output ROMs (don't commit)
-```
-
-Every folder in `src/` except `common` becomes its own ROM. Shared code goes in header-only files (`static` functions), because each game is compiled as a single `main.c`.
-
-## 4. The dev loop
-
-1. Edit the code or art.
-2. Build everything and open one game in mGBA (takes about 2 seconds):
-   ```powershell
-   .\build.ps1 -Run pingpong
-   ```
-3. Play and tweak. All the tuning values are `#define`s at the top of `main.c`, such as gravity, ball speed and CPU difficulty, so changing them is quick.
-4. Every few sessions, test on the real Chromatic. Emulators can hide timing and video-memory bugs.
-   ```powershell
-   .\deploy.ps1 -Drive E      # copies build\*.gbc to E:\HOMEBREW
-   ```
-
-mGBA's default keys: X = A, Z = B, Enter = Start, Backspace = Select. Tools → Game state views shows the tiles, sprites and palettes, which helps when graphics look wrong.
-
-## 5. Gotchas we hit (and how we fixed them)
-
-| Problem | Fix |
-|---|---|
-| `lcc` breaks on paths with spaces | Install GBDK at `C:\gbdk`. The build script `cd`s into the project and uses relative paths only. |
-| The build fails with "can't create build\x.gbc" | mGBA locks the open ROM. `build.ps1` closes mGBA before compiling. |
-| The build fails because a variable name clashes with a GBDK function (e.g. `cpu_slow`) | GBDK has many global names (`cpu_slow`, `cpu_fast`, `rand` ...). Pick more specific names. |
-| Background and sprite tiles overwrite each other | By default, background (BG) tiles and sprite tiles share video memory. Give them separate index ranges (e.g. BG 0–150, sprites 160+, font 200+). |
-| 8x16 sprites show garbled tiles | In 8x16 mode, tile pairs are top/bottom: a 16x16 image is TL, BL, TR, BR. `load_sprite16()` in `gfx.h` handles this. |
-| Colours wrong on GBC | Each BG tile's palette is set in VRAM bank 1 (`VBK_REG = 1`, write the attributes, `VBK_REG = 0`). Sprite palette = low 3 bits of `set_sprite_prop()`. |
-| `warning 158: overflow in implicit constant conversion` | Harmless: tile numbers above 127 in arithmetic. Ignore it. |
-| `winget install mGBA.mGBA` not found | The package id is `JeffreyPfau.mGBA`. |
-
-## 6. Techniques that worked well
-
-### Art as text
-Sprites and tiles are written as text grids right in the C files (`'.'` = transparent, `1–3` = palette colours) and converted to tiles at boot. This makes it easy to hand-edit faces in a text editor or have Claude draw them. For real portraits later, use PNG + GBDK's `png2asset`.
-
-### Family characters
-- Each person is a 16x16 face with two frames (idle, plus a mouth-open "action" frame), plus their own 4-colour palette: skin, hair, outline. Every game shares this through `characters.h`.
-- In 16x16, people are recognisable by **hair shape and colour, glasses, a beard, or a signature accessory**, not facial detail.
-- A "back of the head" view can be generated automatically by recolouring the skin and inner details to hair colour.
-
-### Text
-A tiny 5x7 font is loaded into background tiles, and `put_text()` writes strings onto the tile map. A HUD can go on the **window layer** (a second, non-scrolling background) so it stays put while the background scrolls.
-
-### Scrolling worlds (Flappy)
-- The background map is 32 tiles wide and wraps around. Scroll it with `SCX_REG` and draw each new column just before it scrolls into view.
-- Collisions are worked out mathematically from world coordinates, not by reading the tiles back.
-
-### Pseudo-3D (Ping Pong)
-- **Physics:** the ball has 3D coordinates (x, depth z, height h) in fixed-point (1/16 units).
-- **Drawing:** a simple projection maps depth to screen y and width scale, and a shadow sprite on the table sells the height.
-- **The table:** it's drawn pixel by pixel at boot, then identical 8x8 tiles are merged.
-- **Shots:** instead of free physics, each shot picks a landing spot and a flight time, then solves for the velocity. It nudges the arc up if the ball would clip the net. This makes shots controllable and fun.
-
-### Sound
-Raw sound-chip register writes are enough. Our channel split:
-- **Ch2:** sound effects
-- **Ch1:** bass
-- **Ch3 (wave):** melody
-- **Ch4 (noise):** drums (and the occasional sound effect)
-
-`music.h` plays songs written as note-name arrays (one entry per eighth note, with hold and rest markers). Select toggles the music.
 
 ## 7. Game design lessons from playtesting
 
@@ -128,15 +24,6 @@ Raw sound-chip register writes are enough. Our channel split:
 - Ask for changes in terms of *feel*. Specific numbers are optional, since all the tuning knobs are named `#define`s.
 - Claude can't see the emulator window, so the human playtest is the real test.
 
-## 9. Ideas for next time (GBC)
-
-Written for the GBC prototypes. The GBA game already has a menu (the world map) and battery saves.
-
-- **A menu ROM** that holds several mini games in one file (Pico Park style collection). It needs an MBC (e.g. MBC5) once it passes 32 KB.
-- **Battery save** for high scores (MBC + SRAM).
-- **Real portraits:** PNG faces drawn in Aseprite or Piskel, converted with `png2asset`.
-- **Two-player games:** the Game Boy link cable, or pass-and-play turns.
-
 ---
 
 ## 10. GBA (Christmas Park / Butano) gotchas
@@ -145,7 +32,7 @@ Learned the hard way while building the GBA game in `gba/`:
 
 | Problem | What to do |
 |---|---|
-| `bn::fixed * bn::fixed` returns 0 for small factors | Butano multiplies two fixed values at half precision (6 bits after the point each), so a constant below about 0.016 (1/64) becomes 0. Pony Gallop's rubber band was silently 0. Use an int: `value * 6 / 1000` or `value / 150`. `bn::fixed / bn::fixed` cuts the divisor the same way. |
+| `bn::fixed * bn::fixed` returns 0 for small factors | Butano multiplies two fixed values at half precision (6 bits after the point each), so a constant below about 0.016 (1/64) becomes 0. The old Pony Gallop's (now Winter Derby) rubber band was silently 0. Use an int: `value * 6 / 1000` or `value / 150`. `bn::fixed / bn::fixed` cuts the divisor the same way. |
 | `bn::fixed` overflows above ~500 000 | The raw value is an int with 12 bits after the point. `distance * 100` overflowed once distances passed ~5000 px. Compare `.integer()` values instead. |
 | A game crashes with "division by zero" when the music starts | The sound bank is corrupt. Two Butano builds running at the same time in one folder broke the maxmod step (a 4 GB `build/bn_audio_soundbank.bin`). Build one at a time. |
 | Weird crashes right after switching branches or rebasing | The build folder can mix objects compiled against old headers (`game_info` and the save struct changed). Run `./build.sh clean` (Windows: delete `gba/build`) and rebuild. |
@@ -210,7 +97,6 @@ Learned the hard way while building the GBA game in `gba/`:
 With the headless harness (`gba/tools/harness/`), `mash N SEED` fuzzes with random buttons.
 
 **Music and sound (GBA).** Everything in `gba/audio/` is generated: edit `gba/tools/music/songs.py` (tunes), `modfile.py` (instruments, all synthesised by us) or `make_audio.py` / `sfx_<game>.py` (sound effects), then run `python3 gba/tools/music/make_audio.py` and commit the scripts and the audio together. The output is byte-for-byte repeatable, and only the files whose recipe changed come out different. The stage 4 songs are 32 bars (A A2 B A2) with plucky "chip", "celesta", "mallet" and "pbass" instruments, an optional swing (`"swing": (7, 5)` alternates the row lengths, so the tempo stays the same) and a per-song `"gain"` that evens out loudness. Keep each song's loudness about the same: measure a render (sum of channels, one full channel at volume 64 = 1.0). In stage 4 the songs sit at about 0.25 to 0.30 RMS with peaks under about 2.2. maxmod clamps the final 8-bit mix, and one full-volume channel at our music volume (0.45) uses only about a quarter of it, so there's headroom for sound effects on top. The harness's `--wav out.wav` records the real output; that option needs a harness built from the current `harness.c`. Gingerbread Jump and Snowball Fight share `catch_song`.
-
 ## 11. Dev ROM (christmas_park_dev.gba)
 
 A second build of the same code with `-DSB_DEV`, for testing any part of the game without playing up to it, and for reliable AI audits. The gift ROM (`christmas_park.gba`) contains none of it: every dev line sits behind `#ifdef SB_DEV` (or the `SB_EV` / `SB_CHECK` / `SB_SCENE` / `SB_DEV_ONLY` macros, which compile to nothing). The dev ROM has its own build folder (`gba/build_dev/`) and its own save (`christmas_park_dev.sav`).
@@ -382,7 +268,6 @@ In a dev-ROM handover scenario the ornament's flight can't be skipped with A/B (
 - Draw order sweep: `make DEV=1 SCENARIO=depth PLAYER=<name>`, then `waitlog dev depth sweep done 6000` with `--shot-on-log` (about 1150 frames, ~270 shots). It ends with the hidden presents: you on every free cell and mid-step round each one (`SHOT depthp_...`, [decision 0109](docs/decisions/0109-settings-splats-presents.md)). Offline, `python3 tools/art/depth_audit.py --shots DIR` lists and draws every spot with no right answer (none today).
 - Map overlay (Tools > Debug > Map overlay): markers for doormats, guide / townsfolk / present spots, solid cells near the player, and occlusion box base lines. Up to 32 sprites, world palette (no new palette).
 - SRAM layout, with the dev ranges: [decision 0089](docs/decisions/0089-save-files-and-top-5.md). Everything that saves (presets, snapshots, scenarios, New save) works on the file being played.
-
 ## 12. Picture how-to pages and the ornament card
 
 Adam's rule for every mini game (stage 2 feedback): the how-to is **picture pages you flip through** (`gba/include/sb_controls.h`, as in Jingle Flap and Ping Pong), never the scrolling text box. Every game's pages end with the shared **next-ornament card**.
@@ -515,4 +400,3 @@ set_controls_pages({}, nullptr);        // when the game ends: the pause menu fo
 - **The pause path:** `tap START`, `tap A` into the round, `tap START`, `tap DOWN`, `tap A` (How to play), then `tap A` once per page to the card.
 - **Every tier:** Debug > Ornament card.
 - **The tour:** it must still pass (`SCENARIO=tour`, `waitlog dev tour done`).
-

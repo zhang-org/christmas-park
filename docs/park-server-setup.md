@@ -9,8 +9,6 @@ You do the setup **once**, and the button works for Adam and Charly after that. 
 - to be an admin of the GitHub repo for step 5 (only admins can add secrets),
 - Adam's Cloudflare login for step 6 (the room code service runs there).
 
-> **Before you start:** the button and the server's code must be on `main` first (the pull request that adds this guide). The Miyoos only get the "Park server" tab in a later update, so until then the server runs but nobody can join it from a Miyoo.
-
 **Never paste a key, token, the server's name or its address into an issue, a PR, a commit or a chat with someone else.** The repo is public, and so are the button's logs (the button hides these for you).
 
 ---
