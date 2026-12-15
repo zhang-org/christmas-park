@@ -6,12 +6,14 @@
 # which opens them the way the game does), and updates never carry or replace saves (card-leave-out.txt, build.sh, device/deploy.sh).
 # check.sh miyoo: the Miyoo tools (decision 0162): tools/miyoo/pack.txt against miyoo-kit's rules, with the copy of the kit's
 # check in tools/miyoo/kit-lint. A pack.txt that breaks them fails; a check that can't run only warns (a kit bug never blocks a release).
+# Then the wrappers (make-card.sh, reset-miyoo.sh, setup-card.sh, device/deploy.sh) with a pretend kit: tools/miyoo/test_wrappers.sh.
 # Needs the assets (make_assets.py). Fast: a few seconds.
 cd "$(dirname "$0")" && { [ ! -d "build/$1" ] || chmod -R u+w "build/$1"; } && rm -rf "build/$1" && mkdir -p build/$1 # (chmod: the saves check makes a folder read-only)
 if [ "$1" = miyoo ]; then
     sh ../../tools/miyoo/kit-lint/lint.sh ../../tools/miyoo/pack.txt; r=$?
     [ $r != 1 ] || { echo "tools/miyoo/pack.txt breaks miyoo-kit's rules (above): fix it, or change the kit's rules first"; exit 1; }
     [ $r = 0 ] || echo "WARNING: the kit's pack check couldn't run (exit $r), so tools/miyoo/pack.txt is unchecked. Copy it again from the kit: kit pack vendor-lint tools/miyoo/kit-lint"
+    sh ../../tools/miyoo/test_wrappers.sh || exit 1
     echo "all Miyoo tool checks passed"; exit 0
 fi
 [ build/assets.o -nt assets/assets.c ] || clang -O1 -c assets/assets.c -o build/assets.o || exit 1

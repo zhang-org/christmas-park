@@ -431,7 +431,7 @@ check "the password never reaches the log" '! grep -q "secret den" "$R/log" && !
 echo "== 11. Never in a gift card"
 grep -Ev '^(#|[[:space:]]*$)' "$here/../../tools/miyoo/card-leave-out.txt" | tr -d '\r' > "$work/out"
 check "make-card leaves the remembered networks out" '[ -z "$(printf "Saves/CurrentProfile/christmas_park_wifi/networks\nSaves/CurrentProfile/christmas_park_wifi\nSaves/CurrentProfile/christmas_park_wifi/.lock\nchristmas_park_wifi/networks\nSaves/CurrentProfile/christmas_park_wifi/onion-system.json.bak\n" | grep -Evi -f "$work/out")" ]'
-check "make-card still writes the gift's system.json with Wi-Fi off, and never copies a Miyoo's own" 'grep -qF "\"wifi\":[[:space:]]*\\)[0-9][0-9]*/\\10/" "$here/../../tools/miyoo/make-card.sh" && grep -qxF "^system\\.json\$" "$work/out"'
+check "make-card-legacy.sh (which miyoo-kit's card equals, decision 0162) still writes the gift's system.json with Wi-Fi off, and never copies a Miyoo's own" 'grep -qF "\"wifi\":[[:space:]]*\\)[0-9][0-9]*/\\10/" "$here/../../tools/miyoo/make-card-legacy.sh" && grep -qxF "^system\\.json\$" "$work/out"'
 check "the build never copies it" '! grep -q christmas_park_wifi "$here/build.sh" "$here/device/deploy.sh"'
 
 echo "$ok passed, $bad failed"
