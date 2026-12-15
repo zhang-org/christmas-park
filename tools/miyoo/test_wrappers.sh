@@ -65,8 +65,8 @@ run bash "$RS" "$T/Onion OS Setup" 192.168.1.23
 check "runs kit ssh reset, --name gift by default, with the setup folder" '[ $RC = 0 ] && has "kit [ssh] [reset] [192.168.1.23] [--name] [gift] [--setup] [$T/Onion OS Setup]" "$FAKE_LOG"'
 check "the repo's own ROM and build by default" 'has "christmas-park put Roms/GBA/christmas_park.gba gba/christmas_park.gba" "$FAKE_LOG" && has "christmas-park put ChristmasPark/ multiplayer/park/build/card/ChristmasPark" "$FAKE_LOG"'
 check "other games kept (a family Miyoo's reset needs them)" 'has "othergame repo /somewhere/other" "$FAKE_LOG"'
-run bash "$RS" "$T/Onion OS Setup" 192.168.1.23 --name Adam --like-new --dry-run --no-wait --backup "$T/bk"
-check "--name, --like-new, --dry-run, --no-wait go to the kit" 'has "[--name] [Adam] [--setup] [$T/Onion OS Setup] [--like-new] [--dry-run] [--no-wait]" "$FAKE_LOG"'
+run bash "$RS" "$T/Onion OS Setup" 192.168.1.23 --name test-miyoo --like-new --dry-run --no-wait --backup "$T/bk"
+check "--name, --like-new, --dry-run, --no-wait go to the kit" 'has "[--name] [test-miyoo] [--setup] [$T/Onion OS Setup] [--like-new] [--dry-run] [--no-wait]" "$FAKE_LOG"'
 check "--backup becomes KIT_BACKUP_DIR" 'has "backup $T/bk" "$FAKE_LOG"'
 mkdir -p "$T/image/.tmp_update/config/christmas_park" && : > "$T/image/.tmp_update/config/christmas_park/card"
 run bash "$RS" "$T/image" 192.168.1.23
@@ -90,8 +90,8 @@ echo "== multiplayer/park/device/deploy.sh"
 run sh "$DP"
 check "kit ssh update christmas-park on both Miyoos, --name gift" 'has "kit [ssh] [update] [172.20.10.3] [christmas-park] [--name] [gift]" "$FAKE_LOG" && has "kit [ssh] [update] [172.20.10.2] [christmas-park] [--name] [gift]" "$FAKE_LOG"'
 check "says the build's md5 and each Miyoo" 'has "built:   " "$T/out" && has "Miyoo 1: done" "$T/out" && has "Miyoo 2: done" "$T/out"'
-( export MIYOO1=10.0.0.5 MIYOO1_NAME=Adam; with FAKE_RC=1 sh "$DP" --dry-run )
-check "MIYOO1, MIYOO1_NAME and options go to the kit; a failure says so" 'has "kit [ssh] [update] [10.0.0.5] [christmas-park] [--name] [Adam] [--dry-run]" "$FAKE_LOG" && has "Miyoo 1: copy FAILED" "$T/out"'
+( export MIYOO1=10.0.0.5 MIYOO1_NAME=test-miyoo; with FAKE_RC=1 sh "$DP" --dry-run )
+check "MIYOO1, MIYOO1_NAME and options go to the kit; a failure says so" 'has "kit [ssh] [update] [10.0.0.5] [christmas-park] [--name] [test-miyoo] [--dry-run]" "$FAKE_LOG" && has "Miyoo 1: copy FAILED" "$T/out"'
 printf 'x\n' > "$R/multiplayer/park/build/card/ChristmasPark/who.txt"
 run sh "$DP"
 check "a build with saves (who.txt): refused, no kit run" '[ $RC = 1 ] && has "who.txt" "$T/out" && [ ! -s "$FAKE_LOG" ]'
