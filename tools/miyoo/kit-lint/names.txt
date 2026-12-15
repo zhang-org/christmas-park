@@ -1,0 +1,7 @@
+# names.txt: the name stems each known pack reserves (PLAN rule R7), as the kit's own record. A pack's pack.txt must
+# list exactly these; any other pack's stems must not start with one of them, or be the start of one (capitals don't
+# matter, FAT32). The record is here so a pack can't take Christmas Park's names even when Christmas Park's pack.txt
+# isn't on this computer. Christmas Park's "park" stem blocks any future Park* or parkour name: on purpose, CP wins.
+#
+# pack            stems (the first is the pack's own folder, where its receipt pack.manifest lives)
+christmas-park    ChristmasPark christmas_park christmasparkmultiplayer park xpark

@@ -121,6 +121,7 @@ In each topic the list goes oldest to newest. **Read first** names the files tha
 - [0131](0131-gift-settings-per-miyoo.md) The gift's settings win once per Miyoo and card version -> [0135](0135-loading-keeps-wifi-and-ssh.md) (loading keeps Wi-Fi and SSH; changes one detail of 0131).
 - [0151](0151-saved-wifi.md) The Miyoo remembers Wi-Fi networks.
 - [0161](0161-load-over-wifi-same-as-sd-card.md) Gift Miyoos keep Wi-Fi and SSH on; loading over Wi-Fi (`reset-miyoo.sh`) gives the same Miyoo as an SD card made with `make-card --ssh`.
+- [0162](0162-miyoo-tools-use-miyoo-kit.md) The Miyoo tools run miyoo-kit: Christmas Park is a pack (`tools/miyoo/pack.txt`), `make-card`, `reset-miyoo`, `setup-card` and `deploy.sh` are wrappers, the old scripts are `*-legacy`; `reset-miyoo.sh` takes the setup folder (changes 0161's image), `setup-card.sh` does the full repair.
 
 **Read first:** all of these except 0121 still apply. The how-to is [docs/miyoo-setup.md](../miyoo-setup.md).
 

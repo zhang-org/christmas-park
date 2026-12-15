@@ -4,8 +4,16 @@
 # check.sh hotspot: only the bad-hotspot stories of 0150 (HOT="delay jitter loss% stall_every stall_ms" changes the link). check.sh lagtest: measures what people feel Far away when each Miyoo has its own connection, and with a server (decision 0147). Prints a table, about a minute.
 # check.sh saves: the save files (decisions 0153, 0156): old versions from fixtures/saves load with nothing lost (test.c saves_test and savecheck.c,
 # which opens them the way the game does), and updates never carry or replace saves (card-leave-out.txt, build.sh, device/deploy.sh).
+# check.sh miyoo: the Miyoo tools (decision 0162): tools/miyoo/pack.txt against miyoo-kit's rules, with the copy of the kit's
+# check in tools/miyoo/kit-lint. A pack.txt that breaks them fails; a check that can't run only warns (a kit bug never blocks a release).
 # Needs the assets (make_assets.py). Fast: a few seconds.
 cd "$(dirname "$0")" && { [ ! -d "build/$1" ] || chmod -R u+w "build/$1"; } && rm -rf "build/$1" && mkdir -p build/$1 # (chmod: the saves check makes a folder read-only)
+if [ "$1" = miyoo ]; then
+    sh ../../tools/miyoo/kit-lint/lint.sh ../../tools/miyoo/pack.txt; r=$?
+    [ $r != 1 ] || { echo "tools/miyoo/pack.txt breaks miyoo-kit's rules (above): fix it, or change the kit's rules first"; exit 1; }
+    [ $r = 0 ] || echo "WARNING: the kit's pack check couldn't run (exit $r), so tools/miyoo/pack.txt is unchecked. Copy it again from the kit: kit pack vendor-lint tools/miyoo/kit-lint"
+    echo "all Miyoo tool checks passed"; exit 0
+fi
 [ build/assets.o -nt assets/assets.c ] || clang -O1 -c assets/assets.c -o build/assets.o || exit 1
 g=$1; [ "$g" = net ] || [ "$g" = hotspot ] && g="clock pingpong hockey volley"; [ "$g" = lagtest ] && g="hockey volley pingpong"; [ "$g" = saves ] && g="clock pingpong relay"
 mkdir -p build/$1/inc/games && for k in $g; do echo "DEF(game_$k)"; done > build/$1/inc/games/list.h && sed 's|"games/list.h"|LIST|' room.c > build/$1/room.c

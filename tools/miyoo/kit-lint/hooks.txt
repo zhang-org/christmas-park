@@ -1,0 +1,41 @@
+# hooks.txt: the shared spots on a Miyoo that a pack may use, and who may hold each (PLAN rule R5).
+# A pack names a hook in its pack.txt ("hook <id> ..."); the kit refuses a hook that isn't here, or a pack that isn't an
+# allowed holder. A pack can't give itself a hook: changing this file is a kit change Adam reviews.
+#
+# Columns: id  kind  sharing  holders  paths...
+#   kind     install    the kit applies, checks and repairs it, from what the holder's pack.txt gives
+#            runtime    the game's own code does it while it runs; the kit only records who holds it
+#            build-step a step the kit runs while making the image (pack.txt "build-step <id>")
+#   sharing  exclusive      one holder at a time
+#            shared         any number of allowed holders
+#            per-key        one holder per key (a path, a port, a network device)
+#            per-key-value  two holders may name one key only with the same value (retroarch.cfg keys, rule R8)
+#   holders  pack names, comma-separated, or * for any pack. Christmas Park holds every exclusive hook today.
+#   paths    the places on the card (or /tmp, /appconfigs) the hook covers, or - for none. * matches within one name.
+#            A pack file on one of these paths is allowed only if the pack holds the hook.
+
+# ---- install hooks
+gba-launch          install     exclusive      christmas-park  Emu/GBA/launch.sh
+rom-lists           install     exclusive      christmas-park  Roms/favourite.json Roms/recentlist.json Roms/GBA/GBA_cache6.db
+retroarch-settings  install     per-key-value  christmas-park  RetroArch/.retroarch/retroarch.cfg RetroArch/.retroarch/retroarch.cfg.*
+startup-script      install     per-key        christmas-park  .tmp_update/startup/*.sh
+
+# ---- runtime hooks
+wifi-list           runtime     exclusive      christmas-park  /appconfigs/wpa_supplicant.conf /appconfigs/wpa_supplicant.conf.*
+wifi-radio          runtime     exclusive      christmas-park  -
+port                runtime     per-key        christmas-park  -
+netdev              runtime     per-key        christmas-park  -
+onion-tmp-flags     runtime     exclusive      christmas-park  /tmp/dont_restart_wifi /tmp/disable_menu_button /tmp/stay_awake /tmp/quick_switch
+cmd-to-run          runtime     exclusive      christmas-park  .tmp_update/cmd_to_run.sh
+system-clock        runtime     shared         *               -
+
+# ---- build steps: what the kit makes while it builds a card image (lib/image.sh, kit_step_<id>), in the order base.txt
+# and then each pack's pack.txt name them. The base's steps are what Christmas Park's make-card.sh does today.
+consoles            build-step  exclusive      base            -
+theme               build-step  exclusive      base            -
+system-settings     build-step  exclusive      base            -
+battery             build-step  exclusive      base            -
+ssh                 build-step  exclusive      base            -
+swap                build-step  exclusive      base            -
+clock               build-step  exclusive      base            -
+card-stamp          build-step  exclusive      christmas-park  -
