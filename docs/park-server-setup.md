@@ -53,7 +53,7 @@ Keep this page open or paste it straight into step 5.
 
 ## Step 5: Add four secrets to GitHub
 
-1. Open the repo on GitHub: **https://github.com/zhang-org/game-boy-custom-game**.
+1. Open the repo on GitHub: **https://github.com/zhang-org/christmas-park**.
 2. Click **Settings** (the tab with the gear, at the top of the repo; you only see it as an admin).
 3. In the menu on the left: **Secrets and variables** -> **Actions**.
 4. Click the green **New repository secret**. Add these four, one at a time. Type the **Name** exactly as written (capitals and underscores), paste the **Secret**, click **Add secret**:
