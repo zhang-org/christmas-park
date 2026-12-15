@@ -230,7 +230,7 @@ date +%s > "$DST/Saves/CurrentProfile/saves/currentTime.txt"        # (the Miyoo
 if [ "$ONLYGAME" = 1 ]; then cat "$HERE/GBA_cache6.db" > "$DST/Roms/GBA/GBA_cache6.db" || die "could not write the game list"; fi
 want_cfg > "$DST/$CFG" || die "could not write $CFG"
 say ""
-/bin/bash "$HERE/setup-card.sh" "$DST" --rom "$ROM" > "$WORK/setup" || { cat "$WORK/setup"; die "setup-card.sh failed."; }
+/bin/bash "$HERE/setup-card-legacy.sh" "$DST" --rom "$ROM" > "$WORK/setup" || { cat "$WORK/setup"; die "setup-card-legacy.sh failed."; }
 # On FAT32 macOS still adds a ._ file to each file it writes. The card was empty, so all of them are ours.
 find "$DST" -mindepth 1 -name '._*' -type f -exec rm -f {} + 2>/dev/null
 sync

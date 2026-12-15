@@ -22,6 +22,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 say()  { printf '%s\n' "$*"; }
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 export LC_ALL=C COPYFILE_DISABLE=1
+say "WARNING: this is the old reset (kept for one release, decision 0162). It wipes everything that isn't Christmas Park: never use it on a Miyoo that holds other games. Use tools/miyoo/reset-miyoo.sh (miyoo-kit) instead."
 
 IMG=""; HOST=""; BACKUP="$HOME/Downloads/Miyoo/backups"; DRY=0; REBOOT=1
 while [ $# -gt 0 ]; do

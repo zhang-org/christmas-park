@@ -300,8 +300,8 @@ try {
   Write-Raw (D $Cfg) (Get-WantCfg)
 } catch { Die "copying failed: $($_.Exception.Message) Erase the card yourself and try again." }
 Say ""
-& (Join-Path $PSScriptRoot 'setup-card.ps1') $Dst -Rom $Rom
-if ($LASTEXITCODE -ne 0) { Die "setup-card.ps1 failed." }
+& (Join-Path $PSScriptRoot 'setup-card-legacy.ps1') $Dst -Rom $Rom
+if ($LASTEXITCODE -ne 0) { Die "setup-card-legacy.ps1 failed." }
 Test-Card
 Say ""
 Say "Left out: old games, saves, lists and logs."
