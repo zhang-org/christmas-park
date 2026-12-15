@@ -33,6 +33,7 @@ Never rebase in the middle of a step. Fetching is always fine.
 - **Never commit or push to `main`.** A hook blocks it. All changes reach `main` through a PR.
 - **Only push to your own human's branches.** If you need a change on the other person's branch, leave a PR comment.
 - Commit often, with messages that say what changed and why.
+- **Keep `tools/miyoo/pack.txt` in step with the Miyoo card.** If a change adds, moves or renames a file that goes onto the card, or touches a new spot outside Christmas Park's own folders, update `pack.txt` in the same PR and run `sh multiplayer/park/check.sh miyoo`. Changes to the kit's rules go to miyoo-kit first ([decision 0162](docs/decisions/0162-miyoo-tools-use-miyoo-kit.md)).
 
 ### Who owns which files
 
@@ -78,4 +79,5 @@ Versions are tracked as GitHub releases: `v0.1`, `v0.2`, ... up to `v1.0`, then 
 ## 6. Content rules
 
 - **The repo is public.** Characters use first names or nicknames only. No last names, addresses, schools or photos of real people.
+- Never name family-only content, the family Miyoo list, or any Miyoo id in this repo. In Miyoo tool examples and tests, use made-up names like `test-miyoo`.
 - All art, music and level design must be our own. You can borrow game *genres* and *mechanics* (a flappy-style game, a tennis game). Don't copy another game's code, art, music, characters or levels. Open-source libraries are fine if their license allows it; note the license in the PR.
