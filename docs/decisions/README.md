@@ -122,6 +122,8 @@ In each topic the list goes oldest to newest. **Read first** names the files tha
 - [0151](0151-saved-wifi.md) The Miyoo remembers Wi-Fi networks.
 - [0161](0161-load-over-wifi-same-as-sd-card.md) Gift Miyoos keep Wi-Fi and SSH on; loading over Wi-Fi (`reset-miyoo.sh`) gives the same Miyoo as an SD card made with `make-card --ssh`.
 - [0162](0162-miyoo-tools-use-miyoo-kit.md) The Miyoo tools run miyoo-kit: Christmas Park is a pack (`tools/miyoo/pack.txt`), `make-card`, `reset-miyoo`, `setup-card` and `deploy.sh` are wrappers, the old scripts are `*-legacy`; `reset-miyoo.sh` takes the setup folder (changes 0161's image), `setup-card.sh` does the full repair.
+- [0163](0163-saves-move-forward.md) Saves move forward: no update overwrites a save (each new version converts old saves and keeps a backup); a build never contains a save; a new save format changes its `save-versions` line in `pack.txt`; the Miyoo tools touch saves only to reset, after a backup. Adds to 0153, 0156, 0162.
+- [0164](0164-card-files-cleanup-waits.md) The cleanup of `tools/miyoo/card-files/` (plan B3, "stage C" in #219) waits until the wrapper scripts have run on a real Miyoo and the `*-legacy` scripts are retired. Adds to 0162.
 
 **Read first:** all of these except 0121 still apply. The how-to is [docs/miyoo-setup.md](../miyoo-setup.md).
 
@@ -132,7 +134,7 @@ In each topic the list goes oldest to newest. **Read first** names the files tha
 - The Park server: [0147](0147-server-rooms.md) (server rooms) -> [0149](0149-park-server-virginia.md) (northern Virginia; replaces 0147's region). Setup: [docs/park-server-setup.md](../park-server-setup.md).
 - Lobby and roles: [0145](0145-park-map-lobby.md) (the park map is the lobby, version 24) -> [0148](0148-away-and-roles.md) (people who step away, the picker, the room opener).
 - Teams: [0142](0142-team-party-mode.md) (Team Party Mode) -> [0143](0143-team-rules-picks.md) (changes 0142) -> [0146](0146-ping-pong-teams.md) (Ping Pong in teams) -> [0155](0155-ping-pong-cpus-against-people.md) (Ping Pong's CPUs against people).
-- Saves: [0153](0153-save-upgrades.md) (updates never lose saves) -> [0156](0156-save-upgrades-built.md) (built; the table of every saved file).
+- Saves: [0153](0153-save-upgrades.md) (updates never lose saves) -> [0156](0156-save-upgrades-built.md) (built; the table of every saved file) -> [0163](0163-saves-move-forward.md) (the rule for every update and every Miyoo tool).
 - Feedback rounds. Each one is the spec for one version; where two cover the same point, the newer wins: [0129](0129-multiplayer-feedback-round.md) (version 12; replaces what it contradicts in 0118, 0122, 0124) -> [0130](0130-multiplayer-second-feedback.md) (13) -> [0132](0132-multiplayer-third-feedback.md) (14) -> [0134](0134-multiplayer-fourth-feedback.md) (15) -> [0136](0136-multiplayer-fifth-feedback.md) (16) -> [0137](0137-multiplayer-audit-answers.md) (version 16 audit answers) -> [0139](0139-multiplayer-sixth-feedback.md) -> [0140](0140-multiplayer-seventh-feedback.md) -> [0141](0141-multiplayer-eighth-feedback.md) (19) -> [0144](0144-multiplayer-ninth-feedback.md) (23) -> [0152](0152-feedback-v26.md) (27; Volleyball rebuilt) -> [0154](0154-volleyball-slow-links.md) (28; Volleyball on slow links) -> [0157](0157-feedback-v28.md) (29).
 
 **Read first:** 0157, the file for the game you touch, 0156, 0149, 0150, 0148, 0145. The rules every game must follow are in [multiplayer/HANDOFF.md](../../multiplayer/HANDOFF.md).
