@@ -22,7 +22,9 @@ You need the **Onion setup folder** (`Onion OS Setup`: Onion v4.3.1-1, already i
    - Add `--dry-run` (`-DryRun`) to only see what it would copy.
 
    Always make the card this way. Dragging the folder in Finder misses the hidden `.tmp_update` folder, and adds hidden files that Onion shows as games.
-3. **Check it:** eject the card (on a Mac the kit ejects it for you), put it back in, and run the same command with `--check` at the end (Windows `-Check`). It must say "All the same". This only works before the card's first start.
+3. **Check it:** eject the card (on a Mac the kit ejects it for you), put it back in, and run the same command with `--check` at the end (Windows `-Check`). It must say "All the same".
+
+   `make-card.sh --check` (kit card check) compares a card with a fresh one. On a card that has already been started in a Miyoo, it first says so (with that Miyoo's id), lists Onion's own first-start changes separately, and only calls the card bad if something else differs.
 
 That's a finished card. Besides Onion and the game it has the kit's small receipt files, `.kit/base.manifest` and `ChristmasPark/pack.manifest`: they say what the kit put there, so later updates and resets know which files are whose. It never formats or deletes anything, only takes an empty card, and doesn't change the setup folder.
 
@@ -91,6 +93,7 @@ The Miyoo's address is in Onion's Settings, Network, or on your router.
 
 - **Never `reboot` a Miyoo over SSH:** a Miyoo Mini Plus switches OFF instead, even plugged in. Use POWER.
 - A Miyoo loaded either way keeps SSH on (onion/onion) and knows the networks it was on. Adam chose that for the gift Miyoos (0161). The card zips for others are made without `--ssh`.
+- **SSH keys and card swaps:** each SD card carries its own SSH key, so a Miyoo with a new card looks like a new machine. The kit doesn't keep Miyoo SSH keys (it identifies each Miyoo by its id instead), so swapping cards never blocks it. `reset-miyoo-legacy.sh` still uses `~/.ssh/miyoo_known_hosts`: after a card swap, run `ssh-keygen -R <address> -f ~/.ssh/miyoo_known_hosts` once.
 
 ## The save guard
 
