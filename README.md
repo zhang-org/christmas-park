@@ -104,7 +104,7 @@ The multiplayer park opens from Christmas Park on the Miyoo (a Single-player / M
 
 - **Start here:** [multiplayer/HANDOFF.md](multiplayer/HANDOFF.md) (where it stands, the folders, the rules every game must follow) and [multiplayer/PLAYTEST.md](multiplayer/PLAYTEST.md) (what to try on the Miyoos).
 - **Build and test (Mac):** in `multiplayer/park/`, `./build.sh` builds the card folder `build/card/` (needs Docker), `./check.sh NAME` tests one game, `./check.sh net` the connection, `./check.sh saves` the save upgrades, `./play.sh 2` opens two windows to play on the Mac.
-- **Onto a Miyoo:** `tools/miyoo/make-card.sh` / `setup-card.sh` with `--multiplayer multiplayer/park/build/card/ChristmasPark` ([docs/miyoo-setup.md](docs/miyoo-setup.md)).
+- **Onto a Miyoo:** `tools/miyoo/make-card.sh` / `setup-card.sh` with `--multiplayer multiplayer/park/build/card/ChristmasPark` ([docs/miyoo-setup.md](docs/miyoo-setup.md)). They run miyoo-kit, cloned next to this repo ([decision 0162](docs/decisions/0162-miyoo-tools-use-miyoo-kit.md)).
 - **Playing over the internet:** Direct rooms use the room code service in `multiplayer/relay/`; Server rooms run on the Park server in `multiplayer/server/` ([docs/park-server-setup.md](docs/park-server-setup.md)).
 - Raise `PARK_VERSION` in `multiplayer/park/room.h` whenever a game's rules or the packets change, so different versions refuse to play together.
 
