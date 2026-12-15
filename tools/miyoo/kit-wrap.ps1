@@ -10,9 +10,9 @@ function Find-GitBash {
   foreach ($d in $env:ProgramFiles, $env:ProgramW6432, ${env:ProgramFiles(x86)}) { if ($d) { $c += (Join-Path $d 'Git\bin\bash.exe') } }
   if ($env:LOCALAPPDATA) { $c += (Join-Path $env:LOCALAPPDATA 'Programs\Git\bin\bash.exe') }
   $git = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-  if ($git) { $c += (Join-Path (Split-Path (Split-Path $git.Source)) 'bin\bash.exe') }   # ...\Git\cmd\git.exe -> ...\Git\bin\bash.exe
+  if ($git) { $c += (Join-Path (Split-Path (Split-Path $git.Path)) 'bin\bash.exe') }   # ...\Git\cmd\git.exe -> ...\Git\bin\bash.exe
   $b = Get-Command bash -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-  if ($b) { $c += $b.Source }
+  if ($b) { $c += $b.Path }
   foreach ($p in $c) {
     if ($p -and ($p -notmatch '\\(System32|SysWOW64|Sysnative|WindowsApps)\\') -and (Test-Path -LiteralPath $p -PathType Leaf)) { return $p }
   }
@@ -39,7 +39,8 @@ function Invoke-Wrapper([string]$script, [string[]]$a, [string]$legacy) {
   try {
     if ($env:MIYOO_KIT -match '^[A-Za-z]:') { $env:MIYOO_KIT = To-BashPath $env:MIYOO_KIT }
     $env:KW_LEGACY = ".\tools\miyoo\$legacy"
-    & $bash (To-BashPath (Join-Path $PSScriptRoot $script)) @a
+    # (Out-Host: what bash prints goes to the screen, not into this function's return value)
+    & $bash (To-BashPath (Join-Path $PSScriptRoot $script)) @a | Out-Host
     return $LASTEXITCODE
   } finally { $env:MIYOO_KIT = $keepKit; $env:KW_LEGACY = $keepLegacy }
 }
