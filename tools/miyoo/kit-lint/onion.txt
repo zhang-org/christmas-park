@@ -1,0 +1,72 @@
+# onion.txt: places Onion OS owns (v4.3.1-1; docs/ONION.md). No pack may own, save or stage anything here, except
+# through a hook it holds (hooks.txt). The kit's base (base/base.txt) may: it sets Onion's options on purpose.
+# One pattern a line; * matches within one name; a trailing / means the folder and everything in it. Capitals don't
+# matter (FAT32).
+
+# Onion's program, settings and scripts
+.tmp_update/
+miyoo/
+cachefile
+system.json
+autorun.inf
+.VolumeIcon.icns
+8188fu.ko
+Backup/
+.temp/
+
+# emulators, RetroArch, firmware, looks
+RetroArch/
+Emu/
+RApp/
+BIOS/
+Themes/
+Icons/
+Media/
+Screenshots/
+
+# Onion's own apps
+App/BatteryMonitorUI/
+App/Clock/
+App/Commander_Italic/
+App/Onion_Manual/
+App/OtaUpdate/
+App/PackageManager/
+App/PlayActivity/
+App/RetroArch/
+App/Screenshots_Viewer/
+App/Search/
+App/StartGameSwitcher/
+App/ThemeSwitcher/
+App/Tweaks/
+App/romscripts/
+App.temp/
+
+# Onion's and RetroArch's lists and settings inside each profile (the saves/ and states/ folders are RetroArch's too,
+# but a pack may hold its own files there, named with its stem: shape rule R6)
+Saves/Common/
+Saves/*Profile/config/
+Saves/*Profile/lists/
+Saves/*Profile/play_activity/
+Saves/*Profile/romScreens/
+Saves/*Profile/theme/
+Saves/*Profile/saves/currentTime.txt
+
+# game lists
+Roms/*.json
+Roms/*/*_cache*.db
+Roms/*/*.json
+
+# outside the card
+/appconfigs/
+/customer/
+/config/
+/tmp/prev_state
+/tmp/quick_switch
+/tmp/stay_awake
+/tmp/disable_menu_button
+/tmp/dont_restart_wifi
+/tmp/.offOrder
+/tmp/percBat
+/tmp/deviceModel
+/tmp/deviceSN
+/tmp/network_changed

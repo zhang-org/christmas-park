@@ -1,0 +1,88 @@
+# Christmas Park as a miyoo-kit pack: every file, save and shared spot of the game on a Miyoo's SD card (decision 0162).
+# miyoo-kit (zhang-org/miyoo-kit) reads this to make a card, update, repair or reset a Miyoo; see docs/miyoo-setup.md.
+# The kit's own settings for every Miyoo (theme, Onion options, boot_to_menu.sh, christmas_park_settings.sh,
+# .tmp_update/config/christmas_park/, system.json, battery, swap, clock) are the kit's "base", not here.
+# Check it: multiplayer/park/check.sh miyoo (tools/miyoo/kit-lint). Where the files come from: the wrapper scripts.
+# The same bytes are in the kit (tests/fixtures/packs/christmas-park/pack.txt); its tests say when they differ.
+pack 1
+name      christmas-park
+title     Christmas Park
+audience  gift                 # gift cards AND family Miyoos
+version   park 29 3fbbace
+build     1797206400
+names     ChristmasPark christmas_park christmasparkmultiplayer park xpark
+onion-min v4.3.1-1             # no onion-max: an Onion update must never block Christmas Park
+
+# ---- own (ChristmasPark/ is copied flat by make-card: no subfolders)
+own  ChristmasPark/park_libretro.so
+own  ChristmasPark/park_libretro.info
+own  ChristmasPark/park.sh                exec
+own  ChristmasPark/wifi.sh                exec
+own  ChristmasPark/nets.sh                exec
+own  ChristmasPark/far.sh                 exec
+own  ChristmasPark/ca.pem                 optional
+own  ChristmasPark/far.cfg                secret gift-ok optional   # family key; on gift cards on purpose (Q10)
+own  App/ChristmasParkMultiplayer/config.json  optional onion-may-edit   # built, not shipped (Q6)
+own  App/ChristmasParkMultiplayer/launch.sh    optional exec
+own  Roms/GBA/christmas_park.gba
+own  Roms/GBA/Imgs/christmas_park.png
+own  .tmp_update/startup/christmas_park_guard.sh   exec
+own  .tmp_update/startup/christmas_park_title.sh   exec
+own  Roms/favourite.json
+own  Roms/recentlist.json
+own  Roms/GBA/GBA_cache6.db
+
+# ---- saves (never written or deleted by the kit; backed up first)
+save ChristmasPark/who.txt*                          # who.txt, .scores, .settings, *.new, *.up, *.vN.bak, *.vN.K.bak
+save Saves/*Profile/saves/mGBA/christmas_park.srm
+save Saves/*Profile/saves/mGBA/christmas_park.notes
+save Saves/*Profile/saves/mGBA/christmas_park.tmp     # the guard's repair temp
+save Saves/*Profile/saves/gpSP/christmas_park.sav
+save Saves/*Profile/states/mGBA/christmas_park.state*
+save Saves/*Profile/states/gpSP/christmas_park.state*
+save Saves/*Profile/christmas_park_backup/
+save Saves/*Profile/christmas_park_wifi/   secret     # remembered networks; never on any card
+save-versions ChristmasPark/who.txt 1 multiplayer/park/check.sh
+save-versions ChristmasPark/who.txt.scores 2 multiplayer/park/check.sh
+save-versions ChristmasPark/who.txt.settings 1 multiplayer/park/check.sh
+
+# ---- tmp and CP's own work-in-progress files (the kit never touches runtime-temp)
+tmp          /tmp/park/
+tmp          /tmp/christmas_park_guard*
+runtime-temp .park_new/                                          # deploy.sh staging
+runtime-temp RetroArch/.retroarch/retroarch.cfg.tmp-christmas-park  # setup-card's temporary file
+runtime-temp RetroArch/.retroarch/retroarch.cfg.bak-before-christmas-park  # setup-card's backup of Onion's retroarch.cfg
+runtime-temp /appconfigs/wpa_supplicant.conf.park-new.*           # nets.sh
+
+# ---- install hooks: the kit applies these from here (they must reproduce make-card.sh exactly, test 10.1)
+# gba-launch: in this order, on Onion's Emu/GBA/launch.sh, as make-card.sh's two awk runs do ("after-line 2" counts
+#   the title line already added; the empty at-end line is the "\n" of make-card's END print)
+# retroarch-settings: each key's line becomes  key = "value"  (CRLF kept), as make-card's want_cfg and setup-card do
+# rom-lists: copied as they are; a Roms/<console>/*_cache*.db only when the pack's ROM is the only game there (make-card)
+hook gba-launch  after-line 1  sh /mnt/SDCARD/.tmp_update/startup/christmas_park_title.sh "$1"
+hook gba-launch  after-line 2  sh /mnt/SDCARD/ChristmasPark/park.sh "$1" || exit 0
+hook gba-launch  at-end
+hook gba-launch  at-end        [ ! -f /tmp/park/multi ] || exec sh "$0" "$1"
+hook retroarch-settings  autosave_interval "5"
+hook retroarch-settings  input_load_state_btn "nul"
+hook retroarch-settings  input_save_state_btn "nul"
+hook retroarch-settings  input_toggle_fast_forward_btn "nul"
+hook rom-lists   Roms/favourite.json Roms/recentlist.json Roms/GBA/GBA_cache6.db
+hook startup-script  .tmp_update/startup/christmas_park_guard.sh
+hook startup-script  .tmp_update/startup/christmas_park_title.sh
+
+# ---- runtime hooks: Christmas Park's own code does these while it runs; the kit records that it holds them
+hook wifi-list
+hook wifi-radio
+hook port 55445
+hook netdev wlan1
+hook onion-tmp-flags
+hook cmd-to-run
+hook system-clock
+
+# ---- what it only reads (never claims)
+reads RetroArch/retroarch BIOS/ .tmp_update/bin/ .tmp_update/lib/ miyoo/lib/
+reads Saves/*Profile/saves/mGBA/.gpspImportDone /tmp/prev_state /tmp/percBat
+
+# ---- build step: the card stamp (md5 of ROM + core + gift settings), made while the image is built
+build-step card-stamp
