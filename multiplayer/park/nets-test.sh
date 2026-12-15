@@ -431,7 +431,17 @@ check "the password never reaches the log" '! grep -q "secret den" "$R/log" && !
 echo "== 11. Never in a gift card"
 grep -Ev '^(#|[[:space:]]*$)' "$here/../../tools/miyoo/card-leave-out.txt" | tr -d '\r' > "$work/out"
 check "make-card leaves the remembered networks out" '[ -z "$(printf "Saves/CurrentProfile/christmas_park_wifi/networks\nSaves/CurrentProfile/christmas_park_wifi\nSaves/CurrentProfile/christmas_park_wifi/.lock\nchristmas_park_wifi/networks\nSaves/CurrentProfile/christmas_park_wifi/onion-system.json.bak\n" | grep -Evi -f "$work/out")" ]'
-check "make-card-legacy.sh (which miyoo-kit's card equals, decision 0162) still writes the gift's system.json with Wi-Fi off, and never copies a Miyoo's own" 'grep -qF "\"wifi\":[[:space:]]*\\)[0-9][0-9]*/\\10/" "$here/../../tools/miyoo/make-card-legacy.sh" && grep -qxF "^system\\.json\$" "$work/out"'
+# The gift's system.json (decision 0161): Wi-Fi off on a plain card, on with --ssh. This runs make-card-legacy.sh's own
+# want_system (miyoo-kit's card equals it, decision 0162; the kit's equivalence tests 10.1 and 10.2 check that).
+sed -n '/^want_system() {/,/^}/p' "$here/../../tools/miyoo/make-card-legacy.sh" > "$work/want_system.sh"
+gift_wifi() {  # gift_wifi <setup's wifi> <--ssh: 0 or 1>: prints the card's "wifi" value
+    mkdir -p "$work/gs" && printf '{\n\t"vol":\t2,\n\t"mute":\t1,\n\t"wifi":\t%s,\n\t"theme":\t"/mnt/SDCARD/Themes/Old/"\n}' "$1" > "$work/gs/system.json"
+    (SRC=$work/gs SSH=$2 THEME=New; . "$work/want_system.sh"; want_system) | tr -d '\t' | sed -n 's/^"wifi":\([0-9]*\),$/\1/p'
+}
+check "make-card-legacy.sh has its want_system to test" 'grep -q "^want_system() {" "$work/want_system.sh"'
+check "a gift card (no --ssh) has Wi-Fi off, even when the setup's was on" '[ "$(gift_wifi 1 0)" = 0 ]'
+check "an --ssh card has Wi-Fi on, even when the setup's was off" '[ "$(gift_wifi 0 1)" = 1 ]'
+check "make-card never copies a Miyoo's own system.json" 'grep -qxF "^system\\.json\$" "$work/out"'
 check "the build never copies it" '! grep -q christmas_park_wifi "$here/build.sh" "$here/device/deploy.sh"'
 
 echo "$ok passed, $bad failed"
