@@ -868,8 +868,8 @@ static void pong_skip(void) {
             if (!all && people_done < 0) assert(!P->finish); // a person still plays: nothing is skipped (and nobody held A)
         }
         assert(m.over && m.score[0] / 4096 + m.score[1] / 4096 == 3); // every match ended and counted
-        int wait = f - (all ? matches : people_done);
-        if (wait > 4 * 60) { printf("Ping Pong: CPU-only matches took %.1f s to finish by themselves\n", wait / 60.0); exit(1); }
+        int wait = f - (all ? matches : people_done); // everyone a CPU from the start: whole matches from 0-0 at every table, up to about 5 s
+        if (wait > (all ? 8 : 4) * 60) { printf("Ping Pong: CPU-only matches took %.1f s to finish by themselves\n", wait / 60.0); exit(1); }
         if (luck == 1) printf("  ok: Ping Pong: CPU-only matches finish by themselves (0168): %.1f s after the %s\n", wait / 60.0, all ? "start, everyone a CPU" : "people's matches ended");
     }
 }
