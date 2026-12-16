@@ -76,6 +76,7 @@ hook retroarch-settings  input_load_state_btn "nul"
 hook retroarch-settings  input_save_state_btn "nul"
 hook retroarch-settings  input_toggle_fast_forward_btn "nul"
 hook rom-lists   Roms/favourite.json Roms/recentlist.json
+hook update-keeps-settings  .tmp_update/config/christmas_park/done-<id>  .tmp_update/config/christmas_park/card  # 0165: an update merges settings instead of 0131's reset
 hook startup-script  .tmp_update/startup/christmas_park_guard.sh
 hook startup-script  .tmp_update/startup/christmas_park_title.sh
 
