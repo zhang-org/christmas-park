@@ -6,6 +6,10 @@
 #   B  step  line                build-step
 #   V  file  version  test  line save-versions
 #   X  kind  value  line         reads, maybe, process, pidfile, env, tool: never claims (v1 4.2), kept for later lint
+#   G  folder  name  line        games-entry <folder> <shown name>: the pack's own entry in Onion's Games tab (stage F),
+#                                Emu/<folder>/ and Roms/<folder>/; the shown name is the rest of the line (spaces kept)
+#   M  from  to  line            records-move <old ROM path> <new ROM path>: Onion's records that name the old path move
+#                                to the new one (lib/records.sh, rule R2b)
 #   E  line  message             something wrong; the caller refuses the pack
 #
 # Hook lines:
@@ -148,6 +152,19 @@ BEGIN {
     }
     if (n != 2) { err("'hook " id "' takes nothing more"); next }
     print "K\t" id "\t-\t-\t" NR; next
+  }
+  if (k == "games-entry") {
+    if (n < 3) { err("'games-entry <folder> <shown name>', like: games-entry ChristmasPark Christmas Park"); next }
+    if (w[2] !~ /^[A-Za-z0-9_]+$/) { err("the Games entry's folder '" w[2] "' must be letters, digits and _ only"); next }
+    v = rest(line, 2); sub(/[ \t]+$/, "", v)
+    if (v ~ /[^ -~]/ || index(v, "\t") || index(v, "\"") || index(v, "\\")) { err("the shown name '" v "' must be plain ASCII, without \" or \\"); next }
+    print "G\t" w[2] "\t" v "\t" NR; next
+  }
+  if (k == "records-move") {
+    if (n != 3) { err("'records-move <old ROM path> <new ROM path>' (two card paths)"); next }
+    m = path_problem(w[2], 0, 0); if (m != "") { err("the path '" w[2] "' has " m); next }
+    m = path_problem(w[3], 0, 0); if (m != "") { err("the path '" w[3] "' has " m); next }
+    print "M\t" w[2] "\t" w[3] "\t" NR; next
   }
   if (k == "build-step") {
     if (n != 2 || w[2] !~ /^[a-z][a-z0-9-]*$/) { err("'build-step <id>' (one id from hooks.txt)"); next }

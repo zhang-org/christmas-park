@@ -9,7 +9,7 @@
 BEGIN { FS = "\t" }
 function err(l, m) { print "E\t" l "\t" m }
 $1 == "HOOK" { HK[$2] = $3; HS[$2] = $4; HH[$2] = $5; HP[$2] = $6; next }
-$1 == "ONION" { ON[++non] = $2; next }
+$1 == "ONION" { if ($2 ~ /^console:/) CONS[tolower(substr($2, 9))] = 1; else ON[++non] = $2; next }
 $1 == "NAMES" { NM[$2] = $3; next }
 $1 == "ME" {
   if ($2 == "H") { MH[$3] = $4; MHL[$3] = $5 }
@@ -17,6 +17,8 @@ $1 == "ME" {
   else if ($2 == "K") { nk++; KI[nk] = $3; KK[nk] = $4; KV[nk] = $5; KL[nk] = $6; HELD[$3] = 1 }
   else if ($2 == "B") { nb++; BI[nb] = $3; BL[nb] = $4 }
   else if ($2 == "V") { nv++; VF[nv] = $3; VL[nv] = $6 }
+  else if ($2 == "G") { ng++; GF[ng] = $3; GN[ng] = $4; GL[ng] = $5 }
+  else if ($2 == "M") { nm++; MF[nm] = $3; MT[nm] = $4; ML[nm] = $5 }
   next
 }
 $1 == "OTHER" {
@@ -48,6 +50,14 @@ function own_has(p,    i) {
   for (i = 1; i <= np; i++) if (PK[i] == "own" && tolower(PP[i]) == tolower(p)) return 1
   return 0
 }
+# own_flags(p): the flags of the pack's own line for p ("-" if none), or "" if it has none
+function own_flags(p,    i) {
+  for (i = 1; i <= np; i++) if (PK[i] == "own" && tolower(PP[i]) == tolower(p)) return PF[i]
+  return ""
+}
+function has_flag(fl, f) { return ("," fl ",") ~ ("," f ",") }
+# my_entry(p): the Games entry folder p is in, if it is one of this pack's (named with its stems), else ""
+function my_entry(p,    d) { d = entry_dir(p); return (d != "" && stem_fits(d, stems)) ? d : "" }
 END {
   me = MH["name"]; stems = MH["names"]; isbase = (me == "base")
 
@@ -86,7 +96,11 @@ END {
     if (isbase) continue
     if (!shape_ok(p, stems)) { err(l, "'" p "' doesn't fit " me "'s own places and names (rule R6: <Stem>/, App/<Stem>/, Saves/<profile>/<stem>/, /tmp/<stem>/, its ROM, with stems " stems ")"); continue }
     if (PK[i] == "stage" && (substr(p, 1, 1) == "/" || tolower(p) ~ /^(saves|roms|\.tmp_update)\//)) { err(l, "'" p "': staging only goes inside the pack's own folders"); continue }
-    for (j = 1; j <= non; j++) if (glob_meet(p, ON[j])) { err(l, "'" p "' is Onion's place (" ON[j] " in onion.txt)"); break }
+    for (j = 1; j <= non; j++) if (glob_meet(p, ON[j]) && !(my_entry(p) != "" && onion_place_skip(ON[j]))) { err(l, "'" p "' is Onion's place (" ON[j] " in onion.txt)"); break }
+    if (my_entry(p) != "") {
+      f = 0; for (j = 1; j <= ng; j++) if (tolower(GF[j]) == tolower(my_entry(p))) f = 1
+      if (!f) err(l, "'" p "' is in a Games entry's folder, " my_entry(p) ", but the pack has no 'games-entry " my_entry(p) " <shown name>' line")
+    }
     for (j = 1; j <= no; j++) if (glob_meet(p, OP_P[j])) { err(l, "'" p "' clashes with " OP_O[j] "'s " OP_K[j] " '" OP_P[j] "' (the pack already there wins, R9)"); break }
   }
 
@@ -120,6 +134,40 @@ END {
     if (HK[id] != "build-step") { err(BL[i], "'" id "' is not a build step in hooks.txt"); continue }
     if (!holder_ok(id, me)) { err(BL[i], me " may not use the build step " id " (hooks.txt allows only " holders_words(id) ")"); continue }
     for (j = 1; j <= nob; j++) if (OB_I[j] == id && HS[id] == "exclusive") { err(BL[i], "the build step " id " is already " OB_O[j] "'s"); break }
+  }
+
+  # ---- the pack's own Games entries (stage F): Emu/<F>/ and Roms/<F>/, named with its stems, never Onion's console
+  # names; each with its config.json, launch.sh, game list and cache, and a game file
+  for (i = 1; i <= ng; i++) {
+    F = GF[i]; l = GL[i]
+    for (j = 1; j < i; j++) if (tolower(GF[j]) == tolower(F)) { err(l, "the Games entry " F " is there twice"); break }
+    if (!stem_fits(F, stems)) { err(l, "the Games entry's folder " F " must be named with one of the pack's stems (" stems ")"); continue }
+    if (tolower(F) in CONS) { err(l, F " is one of Onion's own console folders: a pack's Games entry needs its own name, so a game added later goes under Onion's entry"); continue }
+    split("Emu/" F "/config.json:onion-may-edit Emu/" F "/launch.sh:exec Roms/" F "/miyoogamelist.xml:- Roms/" F "/" F "_cache6.db:onion-may-edit", need, " ")
+    for (j = 1; j <= 4; j++) {
+      split(need[j], nf, ":"); fl = own_flags(nf[1])
+      if (fl == "") { err(l, "the Games entry " F " needs 'own " nf[1] (nf[2] == "-" ? "" : " " nf[2]) "'" (nf[1] ~ /miyoogamelist/ ? " (the shown name, which survives Refresh roms)" : (nf[1] ~ /_cache6/ ? " (Onion's game list, made by the pack's build to match its miyoogamelist.xml)" : ""))); continue }
+      if (nf[2] != "-" && !has_flag(fl, nf[2])) err(l, "the Games entry " F ": 'own " nf[1] "' must be marked " nf[2] (nf[2] == "onion-may-edit" ? " (Onion rewrites it)" : ""))
+    }
+    game = 0
+    for (j = 1; j <= np; j++) if (PK[j] == "own") {
+      q = tolower(PP[j]); b = tolower("Roms/" F "/")
+      if (index(q, b) == 1 && substr(q, length(b) + 1) !~ /\// && q !~ /(miyoogamelist\.xml|_cache[0-9]*\.db)$/) game = 1
+    }
+    if (!game) err(l, "the Games entry " F " has no game file of its own in Roms/" F "/ (Onion lists an entry only when it has one)")
+  }
+
+  # ---- records-move (R2b): the old ROM place's records move to the new place, which is the pack's own file in one of
+  # its Games entries; the file keeps its name (RetroArch's saves are named after it)
+  for (i = 1; i <= nm; i++) {
+    a = MF[i]; b = MT[i]; l = ML[i]
+    na = split(a, ca, "/"); nb2 = split(b, cb, "/")
+    if (tolower(ca[1]) != "roms" || na != 3) { err(l, "records-move: the old place '" a "' must be a game file in a Roms/<folder>/"); continue }
+    if (!own_has(b)) { err(l, "records-move: '" b "' must be an own file of the pack"); continue }
+    if (my_entry(b) == "" || tolower(cb[1]) != "roms" || nb2 != 3) { err(l, "records-move: '" b "' must be a game file in one of the pack's Games entries (Roms/<entry>/)"); continue }
+    if (tolower(ca[3]) != tolower(cb[3])) { err(l, "records-move: the file keeps its name (" ca[3] " -> " cb[3] "): RetroArch's saves and states are named after it"); continue }
+    if (own_has(a)) err(l, "records-move: '" a "' is still an own file: the old place goes when the records move")
+    if (tolower(ca[2]) == tolower(cb[2])) err(l, "records-move: '" a "' and '" b "' are in the same folder")
   }
 
   # ---- saves move forward (R2b): a pack with saves says which save versions it has, and each names a save
