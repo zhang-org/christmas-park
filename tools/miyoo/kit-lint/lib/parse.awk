@@ -7,8 +7,9 @@
 #   V  file  version  test  line save-versions
 #   X  kind  value  line         reads, maybe, process, pidfile, env, tool: never claims (v1 4.2), kept for later lint
 #   S  class  key  line          settings-enforced|settings-required|settings-never <key> (base.txt, PLAN G.4a)
-#   M  from  to  line            records-move <old ROM path> <new ROM path>: Onion's records that name the old path move
-#                                to the new one (lib/records.sh, rule R2b)
+#   M  from  to  line  off  hex  records-move <old ROM path> <new ROM path> [header <offset> <hex>]: Onion's records that
+#                                name the old path move to the new one (lib/records.sh, rule R2b). off and hex (- - when
+#                                not given): an older version of the old ROM counts as the pack's if it has these bytes there
 #   E  line  message             something wrong; the caller refuses the pack
 #
 # Hook lines:
@@ -163,10 +164,15 @@ BEGIN {
   }
   if (k == "games-entry") { err("'games-entry' is gone: the shown name is the \"label\" in Emu/<Stem>/config.json (kit plan stage F); delete this line"); next }
   if (k == "records-move") {
-    if (n != 3) { err("'records-move <old ROM path> <new ROM path>' (two card paths)"); next }
+    if (n != 3 && !(n == 6 && w[4] == "header")) { err("'records-move <old ROM path> <new ROM path> [header <offset> <hex bytes>]'"); next }
     m = path_problem(w[2], 0, 0); if (m != "") { err("the path '" w[2] "' has " m); next }
     m = path_problem(w[3], 0, 0); if (m != "") { err("the path '" w[3] "' has " m); next }
-    print "M\t" w[2] "\t" w[3] "\t" NR; next
+    if (n == 3) { print "M\t" w[2] "\t" w[3] "\t" NR "\t-\t-"; next }
+    # the header proof: an older version of the old ROM (whose md5 nobody kept) is the pack's when these bytes are at
+    # this offset (decimal); 4 to 32 bytes, so a header (a GBA title at 160) and not a guess
+    if (w[5] !~ /^[0-9]+$/ || length(w[5]) > 7 || (w[5] ~ /^0./)) { err("records-move header: the offset '" w[5] "' must be a whole number of bytes (decimal, under 10000000)"); next }
+    if (w[6] !~ /^([0-9a-f][0-9a-f])+$/ || length(w[6]) < 8 || length(w[6]) > 64) { err("records-move header: '" w[6] "' must be 4 to 32 bytes in lowercase hex (e.g. 584d4153205041524b000000)"); next }
+    print "M\t" w[2] "\t" w[3] "\t" NR "\t" w[5] "\t" w[6]; next
   }
   if (k == "settings-enforced" || k == "settings-required" || k == "settings-never") {   # PLAN G.4a: base.txt only
     if (n != 2 || w[2] !~ /^[a-z][a-z0-9_]*$/) { err("'" k " <key>' (one key of Onion's system.json)"); next }

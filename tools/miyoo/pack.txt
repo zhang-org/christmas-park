@@ -38,7 +38,9 @@ own  Roms/ChristmasPark/ChristmasPark_cache6.db  onion-may-edit   # pre-made, ma
 
 # ---- the move from layout 1 (Roms/GBA, until v2.8.x) to the Games entry: the kit converts favourites, recents, play
 #      history and GameSwitcher screenshots once, after a backup (kit plan stage F.3). Saves don't move (core + name).
-records-move  Roms/GBA/christmas_park.gba  Roms/ChristmasPark/christmas_park.gba
+#      header: a Roms/GBA/christmas_park.gba the kit doesn't know by md5 still counts as ours when its GBA header title
+#      (12 bytes at 0xA0) is "XMAS PARK" (every Christmas Park ROM since v0.7): removed after the save backup, md5 logged.
+records-move  Roms/GBA/christmas_park.gba  Roms/ChristmasPark/christmas_park.gba  header 160 584d4153205041524b000000
 
 # ---- saves (never written or deleted by the kit; backed up first)
 save ChristmasPark/who.txt*                          # who.txt, .scores, .settings, *.new, *.up, *.vN.bak, *.vN.K.bak
