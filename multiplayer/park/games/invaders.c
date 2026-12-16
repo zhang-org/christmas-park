@@ -1,6 +1,7 @@
 // Ornament Attack (together; endless outside Party Mode). "Ornament Invaders" in decision 0129, shortened to 16 letters.
 // Rows of Christmas ornaments march side to side and step down a little at each edge. Everyone stands on the snow at the
-// bottom and throws snowballs up: one snowball in the air each. A hit pops the ornament.
+// bottom and throws snowballs up: one snowball in the air each. A hit pops the ornament. Holding A throws again as soon as your
+// snowball is gone (0166).
 // - Now and then an ornament drops a small bell. It falls slowly and straight down. A bell that hits you knocks you over
 //   for a moment and then you blink and are safe for a moment; nothing worse. Snowballs knock bells away too.
 // - Four snow walls are shared by everyone. They stop bells (and get chipped), but snowballs fly through them.
@@ -177,7 +178,7 @@ static void step_guy(Invaders *g, Match *m, int p) {
     if (!u->stun && !g->ending) {
         int d = (held & BTN_RIGHT ? 1 : 0) - (held & BTN_LEFT ? 1 : 0);
         if (d) { u->x = clampi(u->x + d * WALK, 8 * ONE, (GW - 8) * ONE); u->flip = d < 0; u->moving = 1; }
-        if (m->pressed[p] & BTN_A && !u->ball.on && !u->wait) {
+        if (held & BTN_A && !u->ball.on && !u->wait) { // holding A keeps throwing (Charly, 0166): still one snowball in the air each
             u->ball = (Ball){ u->x, (FEET - 14) * ONE, 1, p };
             u->arm = ARM; u->wait = WAIT;
             sfx(m, SFX_WHOOSH, p);
@@ -394,7 +395,7 @@ static int fun(const void *state, const Match *m, char *t, int size) {
     return 1;
 }
 
-static const Endless forever = { "Stop the ornaments!", { "+: Move. A: Throw a snowball", "Hide from bells behind walls", "Each wave comes a bit faster" }, "ornaments", 1, 1 };
-const GameDef game_invaders = { "Ornament Attack", "Pop 3 waves of ornaments!", { "+: Move. A: Throw a snowball", "Hide from bells behind walls", "Don't let them reach the snow!" },
+static const Endless forever = { "Stop the ornaments!", { "+: Move. Hold A: keep throwing", "Hide from bells behind walls", "Each wave comes a bit faster" }, "ornaments", 1, 1 };
+const GameDef game_invaders = { "Ornament Attack", "Pop 3 waves of ornaments!", { "+: Move. Hold A: keep throwing", "Hide from bells behind walls", "Don't let them reach the snow!" },
                                 10, 1, SONG_AVALANCHE, GAME(Invaders), start, step, draw, TEAMS_NO, icon, demo, cpu, &forever, .unused = BTN_B,
                                 .own = "popped", .fun = fun };

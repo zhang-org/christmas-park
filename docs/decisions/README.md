@@ -125,6 +125,7 @@ In each topic the list goes oldest to newest. **Read first** names the files tha
 - [0163](0163-saves-move-forward.md) Saves move forward: no update overwrites a save (each new version converts old saves and keeps a backup); a build never contains a save; a new save format changes its `save-versions` line in `pack.txt`; the Miyoo tools touch saves only to reset, after a backup. Adds to 0153, 0156, 0162.
 - [0164](0164-card-files-cleanup-waits.md) The cleanup of `tools/miyoo/card-files/` (plan B3, "stage C" in #219) waits until the wrapper scripts have run on a real Miyoo and the `*-legacy` scripts are retired. Adds to 0162.
 - [0165](0165-updates-keep-settings.md) An update (a miyoo-kit update ZIP or `kit ssh update`) keeps the Miyoo's own settings: it sets the theme and what Christmas Park needs, never touches Wi-Fi, keeps the rest. `pack.txt` names the stamps with `hook update-keeps-settings`. A fresh card still does 0131's full reset. Adds to 0131.
+- [0166](0166-ornament-attack-hold-a.md) Ornament Attack (multiplayer): holding A keeps throwing, still one snowball in the air each. Charly's playtest, version 30.
 
 **Read first:** all of these except 0121 still apply. The how-to is [docs/miyoo-setup.md](../miyoo-setup.md).
 

@@ -68,7 +68,7 @@ Together:
 - **Cookie Kitchen:** dough, cut, oven, icing, window; B dashes. Orders by color, a bigger kitchen with more people. Each game is one of three kitchens at random, named on a banner at the start: Star Cookies (as before), Gingerbread (gingerbread-man orders: dough + A at a ginger jar first), Two Rooms (gingerbread too; a middle counter splits dough and boards from ovens, icing and window, so things are handed over). The star targets grow with the cooks (Star Cookies 2: 5/9/14, 10: 17/20/24; the other two ask for fewer). A second A on the same spot within 0.4 s does nothing, and dough no longer goes back in the bowl. Walking into a counter stops you: you only slip round a corner caught by its last 3 px (0134).
 
 Endless only:
-- **Ornament Attack:** a Space-Invaders-style block of ornaments; A throws snowballs up, hide from bells behind snow walls. On your own screen a dotted gold line rises from you to the ornament you'd hit, and your snowballs are gold (0134). The ornaments start right under the top line; Party Mode waves start only 6 px lower each.
+- **Ornament Attack:** a Space-Invaders-style block of ornaments; A throws snowballs up (hold A to keep throwing, 0166), hide from bells behind snow walls. On your own screen a dotted gold line rises from you to the ornament you'd hit, and your snowballs are gold (0134). The ornaments start right under the top line; Party Mode waves start only 6 px lower each.
 
 The inspiration is Pico Park and Mario Party. Borrow mechanics only: levels, art and music must be ours (CLAUDE.md, section 6).
 
