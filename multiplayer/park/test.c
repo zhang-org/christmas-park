@@ -1032,7 +1032,7 @@ static void dodge_blizzard(void) {
 // going up, nearest hands then seat), the swing, where touches go, spikes with the crosshair, blocks, the CPUs' late look at the crosshair, lag, and the rules that stay.
 // VolleyHead: games/volley.c's Volley (keep it the same; its size is checked below)
 typedef struct { int32_t x, d, z, vx, vd, jump, swing, flip, moving, ax, ad, missed; } VPlayer;
-typedef struct { int32_t x, d, z, vx, vd, vz; } VBall;
+typedef struct { int32_t x, d, z, vx, vd, vz, dive; } VBall;
 typedef struct {
     int32_t phase, t, time, extra, pts[2], serving, server, turn[2], rallies, hits, overs, late, since, holding, mark, box, waitrel;
     VBall b;
@@ -1043,7 +1043,7 @@ typedef struct {
     int32_t trail[MAXP][16][2];
 } VolleyHead;
 enum { V_SERVE, V_RALLY, V_POINT, VW_BUMP = 1, VW_SET, VW_OVER, VW_SPIKE, VW_SERVE, VW_NET, VW_TWICE, VW_OUT, VW_ACE, VW_SMASH, VW_BLOCK, VH_SLOW = 1, VH_FIRST = 2 };
-enum { VSWING = 12, VREST = 5, VMISSREST = 20, VGRACE = 8, VMARKV = 192, VG = 18, VSERVET = 60, VGOODZ = 62, VSETZ = 56 };
+enum { VSWING = 12, VREST = 5, VMISSREST = 20, VGRACE = 8, VMARKV = 192, VG = 18, VSERVET = 40, VGOODZ = 62, VSETZ = 56 };
 #define VNET (100 * ONE)
 static const GameDef *vd_;
 static _Alignas(8) uint8_t vst[GAME_BYTES];
@@ -1126,7 +1126,7 @@ static void volley_rules(const char *dir) {
     const GameDef *d = vd_;
     assert(sizeof(VolleyHead) == (size_t)d->size && d->charge == 1);
     uint16_t b[MAXP];
-    // R1: the serve. A tap: a plain serve. Held: in the box a power serve (60 frames), 5 px off a plain one (apex 62), 15 px off a soft one. Past the top: "Too slow!"
+    // R1: the serve. A tap: a plain serve. Held: in the box a power serve (40 frames, 0167), 5 px off a plain one (apex 62), 15 px off a soft one. Past the top: "Too slow!"
     vgame(1, 1, 0); vserve(99, 0, 0);
     assert(V->phase == V_RALLY && V->word == VW_SERVE && !V->fast && !V->served);
     { int top = 0; while (V->phase == V_RALLY) { if (V->b.z > top) top = V->b.z; vnone(1); } assert(top >= (VGOODZ - 2) * ONE && top <= (VGOODZ + 4) * ONE); }
@@ -1144,7 +1144,7 @@ static void volley_rules(const char *dir) {
       vshot(dir, "vl-slow", sv);
       for (int f = 0; f < 30; f++) vframe(b, 0); assert(!V->holding); // still held: nothing
       vnone(1); b[sv] = BTN_A; vframe(b, 0); assert(V->holding); } // let go, then a new hold
-    printf("  ok: Volleyball's serve: a tap is a plain serve; held, let go in the box a power serve (60 frames), 5 px off a plain one, 15 px off a soft one; held too long \"Too slow!\"\n");
+    printf("  ok: Volleyball's serve: a tap is a plain serve; held, let go in the box a power serve (40 frames), 5 px off a plain one, 15 px off a soft one; held too long \"Too slow!\"\n");
 
     // R2: lag. The same let-go (and the same tap) with lag 0 and 4 is the same serve
     for (int off = -15; off <= 5; off += 5) { int q[2]; for (int k = 0; k < 2; k++) { vgame(1, 1, 0); vserve(off, 0, k * 4); q[k] = V->fast * 10 + V->served; } assert(q[0] == q[1]); }
@@ -1413,11 +1413,11 @@ static void volley_rules(const char *dir) {
         while (V->phase == V_RALLY && f < 200) { vnone(1); f++; }
         assert(abs(V->lx - sx) <= 4 * ONE && abs(V->ld - sd) <= 4 * ONE);
         double dx = (V->lx - x0) / 256.0, dd = (V->ld - d0) / 256.0 * 4 / 3, v = sqrt(dx * dx + dd * dd) / f;
-        int want = (int)(sqrt(dx * dx + dd * dd) * 256 / (kind == 0 ? 896 : 768)), clamped = kind == 0 ? want <= 12 || want >= 40 : want <= 14 || want >= 44;
+        int want = (int)(sqrt(dx * dx + dd * dd) * 256 / (kind == 0 ? 1152 : 768)), clamped = kind == 0 ? want <= 10 || want >= 40 : want <= 14 || want >= 44;
         if (f > want + 1) clamped = 1;
         if (!clamped) { if (kind == 0) { if (v < sm_lo) sm_lo = v; if (v > sm_hi) sm_hi = v; } else { if (v < sp_lo) sp_lo = v; if (v > sp_hi) sp_hi = v; } }
       }
-      assert(sm_lo >= 3.3 && sm_hi <= 3.7 && sp_lo >= 2.8 && sp_hi <= 3.2);
+      assert(sm_lo >= 4.2 && sm_hi <= 4.8 && sp_lo >= 2.8 && sp_hi <= 3.2); // 0167: a Smash 4.5 (was 3.5)
       printf("  ok: in the air 50 px from the net an over, the ball under 30 px a set, a 1st touch a bump; a Smash flies %.2f to %.2f px a frame, a Spike %.2f to %.2f (running: 1.76), onto the crosshair\n", sm_lo, sm_hi, sp_lo, sp_hi); }
 
     // R12: blocks. A spike crossing the net at a jumping blocker's hands: in the middle it drops back on the spiker's side; off the middle it pops up as a free 1st
@@ -1581,7 +1581,7 @@ static void volley_rules(const char *dir) {
             if (V->phase == V_RALLY && V->touches >= 1 && V->touches <= 2 && V->star >= 0 && V->side[V->star] == V->on && shots < 6 && f % 7 == 0) {
                 snprintf(name, sizeof name, "vl-rally-%d", shots); vshot(dir, name, shots & 1 ? V->star : V->last); shots++; } }
     }
-    // the how-to (as room.c runs it: a new line every 3 s, DEMO_SKIP fast-forwards): line 1 shows a power serve and line 2 a Smash in every 3 s
+    // the how-to (as room.c runs it: a new line every 3 s, DEMO_SKIP fast-forwards): line 2 shows a Smash and line 3 a Block in every 3 s (0167)
     { vgame(2, 2, 0); vm.teams = 1; int missing = 0;
       for (int w = 0; w < 15; w++) { int seen = 0, line = w % 3;
         for (int t = 0; t < 180; t++) for (int k = 0; k < 120; k++) {
@@ -1590,9 +1590,9 @@ static void volley_rules(const char *dir) {
             if (vm.over) vgame(2, 2, 0);
             if (!(d->demo(vst, &vm, 0, line) & 0x8000)) break;
         }
-        if ((line == 1 && !(seen >> VW_ACE & 1)) || (line == 2 && !(seen >> VW_SMASH & 1))) missing++; }
+        if ((line == 1 && !(seen >> VW_SMASH & 1)) || (line == 2 && !(seen >> VW_BLOCK & 1))) missing++; }
       assert(!missing); }
-    printf("  ok: the how-to shows a power serve on line 2 and a Smash on line 3, every time, within their 3 seconds\n");
+    printf("  ok: the how-to shows a Smash on line 2 and a Block on line 3, every time, within their 3 seconds\n");
     printf("  ok: Volleyball's drawing changes nothing (every seat and nobody); the state has no padding (static assert in volley.c)\n");
 }
 // Stop the Clock (0152): CPUs press every round, mostly a little early, only now and then over; a round over 0 adds no time, and

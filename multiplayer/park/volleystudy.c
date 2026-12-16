@@ -6,6 +6,7 @@
 //   DRILL=1 volleystudy.sh 1 CPUS N: N spikes against CPUS CPUs, the crosshair kept on one spot or switched late (see drill()).
 //   0154 (slow links): BOTH=1 puts person bots on both sides (rally lengths between people). WHY=1 also says why balls fell on the people's side and what their
 //   touches were. With LAG a bot keeps running while its B is on its way, and plays as if it jumped when it pressed B (it knows it did); OLDBOT=1 is the bot before 0154.
+//   STRAIGHT=1 (0167): the person bots never slide the crosshair, as someone new does: every spike goes straight across, where a blocker stands.
 //   LAGSTEP=4,5,6,5 (0154 fixer): the people's delay steps through these, LAGEVERY frames each (default 180, 3 s), instead of a fixed LAG.
 // Prints the people's share of points, game and point length, touches a point, and how often the CPUs return each kind of ball.
 #ifndef VP
@@ -55,6 +56,7 @@ static int person(const Volley *g, const Match *m, int p, int skill) {
     int b = play(&v, m, p, &k), now = play(g, m, p, &k);
     int dirs = b & DIRS;
     if (lag && b & BTN_B && !g->s[p].jump && !getenv("OLDBOT")) dirs = sent[(m->tick - 1) & 63][p] & DIRS; // 0154: deciding to jump, a person keeps holding the way they ran until they see the jump
+    if (getenv("STRAIGHT") && g->s[p].jump) dirs = 0; // STRAIGHT=1: they never slide the crosshair (it stays straight across the net from where they jumped)
     return dirs | (now & (BTN_A | BTN_B)); // A and B: when it meets the ball from where they are now (the game counts a late A or B from when it was pressed)
 }
 #endif
@@ -81,7 +83,7 @@ static void drill(int blue, int n) {
             for (int f = 0; f < 200 && g->phase == RALLY; f++) {
                 int b0 = 0;
                 if (!hit) {
-                    if (f < 22) g->b = (Ball){ s->x + 3 * ONE, s->d, s->z + 60 * ONE, 0, 0, 0 }; else g->b = (Ball){ s->x + 3 * ONE, s->d, s->z + 20 * ONE, 0, 0, 0 };
+                    if (f < 22) g->b = (Ball){ s->x + 3 * ONE, s->d, s->z + 60 * ONE, 0, 0, 0, 0 }; else g->b = (Ball){ s->x + 3 * ONE, s->d, s->z + 20 * ONE, 0, 0, 0, 0 };
                     if (f == 0) b0 = BTN_B;
                     if (f == 1) { s->ax = ax; s->ad = ad; }
                     int tx = sw && f >= 22 - 12 ? bx : ax, td = sw && f >= 22 - 12 ? bd : ad;
@@ -110,6 +112,7 @@ int main(int argc, char **argv) {
     long pts[2] = {0}, ticks = 0, points = 0, touches = 0, point_frames = 0, long_points = 0, unfinished = 0, wins[2] = {0};
     long lost_kind[8] = {0}, lost_n = 0, own_after[4] = {0}, won_kind[8] = {0};
     long ptouch[4] = {0}, why[6] = {0}; int rf0[MAXP], rf1[MAXP], sws[MAXP][8], swn[MAXP], was_sw[MAXP], seg = -1; // WHY=1: why the people let a ball fall on their side
+    long netz_n[3] = {0}, netz[3] = {0}, netz_lo[3] = {0}, spd_n[3] = {0}, spd_f[3] = {0}, spd_px[3] = {0}, pblk[3] = {0}, bjumps = 0, pspk = 0, psmash = 0, cpu_spk = 0; int jwhy[MAXP]; // the people's spikes and smashes; CPU blocks of them by why the CPU jumped: 0 its block plan, 1 for its own spike, 2 else
     long in_n[3] = {0}, in_ok[3] = {0}, pin_n[3] = {0}, pin_ok[3] = {0}, pend_people = 0, third = 0, third_spike = 0, third_smash = 0, early_spikes = 0, cpu_smash_in = 0, blocks = 0, spikes_all = 0, aimed_n = 0, aimed_ok = 0; int pend_aimed = 0;
     for (int k = 0; k < games_n; k++) {
         memset(&m, 0, sizeof m); memset(mem, 0, sizeof mem); memset(sent, 0, sizeof sent); memset(stood, 0, sizeof stood);
@@ -144,7 +147,12 @@ int main(int argc, char **argv) {
                 } else if (human && lag) b = m.tick >= lag ? sent[(m.tick - lag) & 63][p] : 0;
                 m.pressed[p] = b & ~m.held[p]; m.held[p] = b; m.lag[p] = human ? now_lag : 0;
             }
-            int b_on = g->on, b_touches = g->touches, b_phase = g->phase, b_fast = g->fast;
+            for (int p = 0; p < n; p++) if (!(skill >= 0 && (m.team[p] == 0 || both)) && m.pressed[p] & BTN_B && !g->s[p].jump && g->phase != SERVE) { // why a CPU jumps (judged before the step, as cpu() saw it)
+                int th = threat(g, &m, !g->side[p]);
+                jwhy[p] = th >= 0 && luck(&m, p, 14, g->hits + g->rallies * 64) < CPUBLOCK ? 0 : g->on == g->side[p] ? 1 : 2;
+                bjumps += jwhy[p] == 0;
+            }
+            int b_on = g->on, b_touches = g->touches, b_phase = g->phase, b_fast = g->fast, b_x = g->b.x, b_fly = g->flying, b_word = g->word;
             for (int p = 0; p < n; p++) was_sw[p] = g->s[p].swing;
             game_volley.step(mem, &m); m.tick++;
             for (int p = 0; p < n; p++) { stood[(m.tick - 1) & 63][p][0] = g->s[p].x; stood[(m.tick - 1) & 63][p][1] = g->s[p].d; }
@@ -153,7 +161,13 @@ int main(int argc, char **argv) {
                 if (in_reach(g, &g->s[p], &g->b) && may_touch(g, &m, p, m.tick - 1)) { if (rf0[p] < 0) rf0[p] = m.tick - 1; rf1[p] = m.tick - 1; }
                 if (g->s[p].swing > REST && g->s[p].swing > was_sw[p] && swn[p] < 8) sws[p][swn[p]++] = m.tick - 1 - (SWING + REST - g->s[p].swing); // when it was pressed
             }
-            if (g->word == W_BLOCK && g->wt == m.tick - 1) blocks++;
+            if (b_fly && g->phase == RALLY && (b_x < NET * ONE) != (g->b.x < NET * ONE)) { int i = b_word == W_SMASH; netz_n[i]++; netz[i] += g->b.z / ONE; netz_lo[i] += g->b.z / ONE <= 40; } // how high a spike crosses the net (a blocker's hands reach about 34 + 19 px)
+            if ((g->word == W_SPIKE || g->word == W_SMASH || g->word == W_ACE) && g->wt == m.tick - 1) { // how fast (0167): pixels across a frame until it comes down
+                int when = 0, i = g->word == W_SPIKE ? 0 : g->word == W_SMASH ? 1 : 2; Ball l = land(&g->b, &when);
+                spd_n[i]++; spd_f[i] += when; spd_px[i] += isqrt(dist2(l.x - g->b.x, l.d - g->b.d) * 9 / 16) / ONE; // dist2 counts depth 4/3: back to plain pixels, about
+            }
+            if (g->word == W_BLOCK && g->wt == m.tick - 1) { blocks++; if (skill >= 0 && m.team[g->wp] == 1 && !both) pblk[jwhy[g->wp]]++; }
+            if ((g->word == W_SPIKE || g->word == W_SMASH) && g->wt == m.tick - 1 && skill >= 0) { if (m.team[g->wp] == 0) { pspk++; psmash += g->word == W_SMASH; } else cpu_spk++; }
             if ((g->word == W_SPIKE || g->word == W_SMASH) && g->wt == m.tick - 1) spikes_all++;
             if (g->hits != was_hits && g->last >= 0 && skill >= 0 && m.team[g->last] == 0) { int w = g->word; ptouch[w == W_SPIKE ? 1 : w == W_SMASH ? 2 : g->s[g->last].jump > 0 ? 3 : 0]++; } // WHY=1: the people's touches
             if (g->hits != was_hits && g->last >= 0) { // a touch (not the reset of a new point, where nobody touched it yet)
@@ -205,5 +219,8 @@ int main(int argc, char **argv) {
     if (getenv("WHY")) printf("  the people's touches: on the snow %ld, spikes %ld, smashes %ld, in the air but no spike %ld\n", ptouch[0], ptouch[1], ptouch[2], ptouch[3]);
     if (getenv("WHY")) printf("  balls that fell on the people's side: nobody in reach %ld, in reach but no swing %ld, swung too early %ld, too late %ld, a swing covered it %ld (fast balls %ld)\n", why[0], why[1], why[2], why[3], why[4], why[5]);
     printf("  spikes %ld, blocks %ld (%.1f%% of spikes)\n", spikes_all, blocks, 100.0 * blocks / (spikes_all ? spikes_all : 1));
+    if (skill >= 0) printf("  people's spikes %ld (smashes %ld): CPUs blocked %.1f%% (%ld by a block plan, %ld in the air for their own spike, %ld else; %ld block jumps); CPU spikes %ld (%.2f a point)\n", pspk, psmash, 100.0 * (pblk[0] + pblk[1] + pblk[2]) / (pspk ? pspk : 1), pblk[0], pblk[1], pblk[2], bjumps, cpu_spk, (double)cpu_spk / (points ? points : 1));
+    for (int i = 0; i < 3; i++) if (spd_n[i]) printf("  %s: %ld, %.1f frames in the air, %.2f px a frame\n", i == 0 ? "spikes" : i == 1 ? "smashes" : "power serves", spd_n[i], (double)spd_f[i] / spd_n[i], (double)spd_px[i] / spd_f[i]);
+    for (int i = 0; i < 2; i++) if (netz_n[i]) printf("  %s cross the net %.1f px high on average, %.0f%% at 40 px or lower\n", i ? "smashes" : "spikes", (double)netz[i] / netz_n[i], 100.0 * netz_lo[i] / netz_n[i]);
     (void)cpu_smash_in;
 }
