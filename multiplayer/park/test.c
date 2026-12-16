@@ -734,7 +734,8 @@ static void pong_hold(void) { // "Hold A: Pair the rest" belongs to the boss (m-
     printf("  ok: Ping Pong: the boss (not seat 0) holds A to pair the rest; a new boss starts again\n");
 }
 // 0148: after your match you watch a match still on, and the boss (only after their own match) holds A: CPUs finish the other matches from the score as it is.
-// Seat 1 is a person who never presses anything: their match is slow (a CPU serves for them only after 20 s, 0150), and is still on when the boss holds A
+// Seat 1 is a person who only taps Left now and then: their match waits for their serve (0150: a server who presses something is waited for), so it is still
+// on when the boss holds A (0168: since the CPU plays like Medium, a person who never presses lost before the boss's match was over)
 static void pong_mixed(const GameDef *d, void *st, Match *m, const int *b) { // b[p] < 0: a CPU
     for (int p = 0; p < MAXP; p++) { int now = !m->here[p] ? 0 : b[p] < 0 ? d->cpu(st, m, p) : b[p]; m->pressed[p] = now & ~m->held[p]; m->held[p] = now; m->lag[p] = 0; }
     d->step(st, m); m->tick++;
@@ -757,7 +758,7 @@ static void pong_finish(void) {
     b[1] = BTN_A; pong_mixed(d, st, &m, b); b[1] = 0; pong_mixed(d, st, &m, b); // 1 picks 2; the CPUs pair up by themselves
     assert(P->stage != 0 && P->tables == 3 && P->table[1] == P->table[2] && P->table[0] != P->table[1]);
     int f = 0;
-    for (; f < 60 * 60 * 20 && P->watch[0] < 0; f++) pong_mixed(d, st, &m, b); // a CPU plays the boss's match
+    for (; f < 60 * 60 * 20 && P->watch[0] < 0; f++) { b[1] = f % 600 == 300 ? BTN_LEFT : 0; pong_mixed(d, st, &m, b); } // a CPU plays the boss's match
     assert(P->watch[0] >= 0 && !m.over && !P->finish);
     assert(P->watch[0] != P->table[0]); // a match is still on (at least 1's): they watch one of those, not their own finished table
     b[0] = BTN_A; for (int k = 0; k < 89; k++) pong_mixed(d, st, &m, b);
@@ -765,7 +766,7 @@ static void pong_finish(void) {
     pong_mixed(d, st, &m, b); assert(P->finish && P->watch[1] == P->table[1]); // HOLD_PAIR frames: CPUs finish; 1 now watches their own table
     b[0] = 0;
     for (f = 0; f < 60 * 60 * 20 && !m.over; f++) pong_mixed(d, st, &m, b);
-    assert(m.over && m.score[0] / 4096 + m.score[1] / 4096 == 3); // every match ended (1's too, without a button from 1) and counted
+    assert(m.over && m.score[0] / 4096 + m.score[1] / 4096 == 3); // every match ended (1's too, without a button from 1: a CPU serves for them) and counted
     printf("  ok: Ping Pong: you watch a match still on, and only the boss after their match lets CPUs finish the rest\n");
 }
 // 0150 (second audit): Ping Pong never waits for ever. 20 s without a button from the one who serves (or who still has to pick) and a CPU does it for them.
@@ -812,10 +813,9 @@ static void pong_idle(void) {
     assert(P->stage != 0 && P->tables == 3);
     printf("  ok: Ping Pong's pick screen: who presses nothing for 20 s is paired by a CPU (at %.1f s)\n", f / 60.0);
 }
-// 0155: Ping Pong's CPU attacks an easy ball (a plain return it needn't run far for) with a power shot, as Christmas Park's CPU does, but only against a person:
-// against a CPU (Match.cpus) it attacks only lobs, as before. The person here is the how-to's player (plain returns only), seat 1 a CPU of every form.
-// Mode 2 (0155 fixer): the person leaves after 30 s (here[0] 0: a CPU plays for them): from the next point on it is CPU against CPU, so no attacks.
-// (It attacks only while it isn't ahead and never at deuce, ATTACK_LEAD: pongcpu.sh measures that; this player never misses, so it wins few points)
+// 0155, 0168: Ping Pong's CPU attacks an easy ball (a plain return it needn't run far for) with a power shot, as Christmas Park's Medium CPU does. Since 0168
+// against a person and against a CPU alike, at any score. The person here is the how-to's player (plain returns only), seat 1 a CPU (12 matches).
+// Mode 1: against a CPU (Match.cpus). Mode 2: the person leaves after 30 s (here[0] 0: a CPU plays for them). Every match ends
 static void pong_attack(void) {
     const GameDef *d = NULL;
     for (int k = 0; k < game_count; k++) if (!strcmp(games[k]->name, "Ping Pong")) d = games[k];
@@ -839,8 +839,39 @@ static void pong_attack(void) {
         assert(m.over); // every match ends
         pts[mode][0] += T->score[0]; pts[mode][1] += T->score[1];
     }
-    assert(held[0] > 0 && held[1] == 0 && held[2] == 0);
-    printf("  ok: Ping Pong's CPU attacks easy balls only against a person (0155): it held A/B %ld frames, 0 against a CPU, 0 after the person left; the how-to player (who never misses) won %ld of %ld points\n", held[0], pts[0][0], pts[0][0] + pts[0][1]);
+    assert(held[0] > 0 && held[1] > 0 && held[2] > 0);
+    printf("  ok: Ping Pong's CPU attacks easy balls against everyone (0168): it held A/B %ld frames against a person, %ld against a CPU, %ld after the person left; the how-to player won %ld of %ld points\n", held[0], held[1], held[2], pts[0][0], pts[0][0] + pts[0][1]);
+}
+// 0168 (Charly): nobody waits for matches only CPUs play. 3 against 3: seats 0 and 1 are people (played here by the CPU's buttons, but not CPUs: Match.cpus),
+// the other four the room's CPUs. While a person still plays, nothing is skipped; once both people's matches are over, the CPU-only matches still on finish by
+// themselves within a few seconds (Pong.finish), every match counts. Then: everyone a CPU from the start (all on a break): every match is over at once
+static void pong_skip(void) {
+    const GameDef *d = NULL;
+    for (int k = 0; k < game_count; k++) if (!strcmp(games[k]->name, "Ping Pong")) d = games[k];
+    if (!d) return;
+    static uint64_t mem[GAME_BYTES / 8];
+    static Match m;
+    void *st = mem;
+    const PongHead *P = (const PongHead *)st;
+    int b[MAXP];
+    for (int all = 0; all < 2; all++) for (int luck = 1; luck <= 6; luck++) {
+        memset(&m, 0, sizeof m); memset(mem, 0, sizeof mem);
+        m.seed = 4000 + luck; m.luck = luck; m.teams = 1; m.players = 6; m.boss = 0; m.cpus = all ? 0x3F : 0x3C;
+        for (int p = 0; p < MAXP; p++) b[p] = p < 6 ? -1 : 0;
+        for (int p = 0; p < 6; p++) { m.here[p] = 1; m.who[p] = p; m.team[p] = p & 1; }
+        d->start(st, &m);
+        int f = 0, people_done = -1, matches = -1;
+        for (; f < 60 * 60 * 30 && !m.over; f++) {
+            pong_mixed(d, st, &m, b);
+            if (P->stage == 2 && matches < 0) matches = f; // MATCHES
+            if (people_done < 0 && P->stage == 2 && P->watch[0] >= 0 && P->watch[1] >= 0) people_done = f;
+            if (!all && people_done < 0) assert(!P->finish); // a person still plays: nothing is skipped (and nobody held A)
+        }
+        assert(m.over && m.score[0] / 4096 + m.score[1] / 4096 == 3); // every match ended and counted
+        int wait = f - (all ? matches : people_done);
+        if (wait > 4 * 60) { printf("Ping Pong: CPU-only matches took %.1f s to finish by themselves\n", wait / 60.0); exit(1); }
+        if (luck == 1) printf("  ok: Ping Pong: CPU-only matches finish by themselves (0168): %.1f s after the %s\n", wait / 60.0, all ? "start, everyone a CPU" : "people's matches ended");
+    }
 }
 // Curling 2 v 2 (version 24): each person throws 2 stones in a row, the teams taking turns; someone who leaves: the teammate throws the rest.
 // CurlHead: the start of games/curling.c's Curl (keep it the same)
@@ -3109,7 +3140,7 @@ int main(int argc, char **argv) {
             test_teams = 2; one_game(g, 4, 0, NULL); if (d->max > 5) one_game(g, 5, 0, NULL);
             test_teams = 0;
         }
-        if (!strcmp(d->name, "Ping Pong")) { pong_picks(); pong_hold(); pong_finish(); pong_idle(); pong_attack(); }
+        if (!strcmp(d->name, "Ping Pong")) { pong_picks(); pong_hold(); pong_finish(); pong_idle(); pong_attack(); pong_skip(); }
         if (!strcmp(d->name, "Curling")) { curling_pairs(); curling_teams(g); }
         if (!strcmp(d->name, "Snow Brawl")) brawl_lift();
         if (!strcmp(d->name, "Snowball Dodge")) dodge_blizzard();

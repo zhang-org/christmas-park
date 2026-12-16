@@ -1,7 +1,8 @@
-// pongcpu.sh (0152, person bots 0155): how strong Ping Pong's CPUs are, by form (cpu_form: -2 Easy .. +2 Hard, see CPU_STEP in games/pingpong.c).
+// pongcpu.sh (0152, person bots 0155): how strong Ping Pong's CPU is. Since 0168 every CPU is Christmas Park's Medium (the form changes nothing in Ping Pong);
+// the form arguments still choose cpu_form for a pingpong.c from before (PP=..., version 29: -2 Easy .. +2 Hard, its CPU_STEP).
 //   pongcpu.sh A B [GAMES]          two CPUs, forms A and B, play 1 v 1
 //   pongcpu.sh 0 B GAMES SKILL      a person bot (SKILL 0 beginner, 1 normal, 2 good, 3 Christmas Park's weak bot, 4 very weak, 5 expert: see PEOPLE) plays a CPU of form B
-//   pongcpu.sh table [GAMES]        every person bot against every CPU form, and CPU against CPU: the tables in HANDOFF.md. Fails if a match never ends
+//   pongcpu.sh table [GAMES]        every person bot against the CPU (form 0), and CPU against CPU: the table in 0168. Fails if a match never ends
 // LAG=n: the person's buttons reach the game n frames late (their Miyoo's button delay; default 2: Direct and the Server on a good link, 33 ms).
 // PP=path plays another pingpong.c (to compare with the version before: put it in build/old/games/ with links to the park's *.h in build/old/, it includes "../park.h").
 // Prints who wins, how many points the person gets, how long a match and a rally are, and how often each side misses each kind of ball.
@@ -156,20 +157,17 @@ static Result run_games(int fa, int fb, int games_n, int skill, int lag) {
 }
 int main(int argc, char **argv) {
     int lag = getenv("LAG") ? atoi(getenv("LAG")) : 2;
-    if (argc > 1 && !strcmp(argv[1], "table")) {
+    if (argc > 1 && !strcmp(argv[1], "table")) { // 0168: one CPU (Medium), so one row a person bot
         int n = argc > 2 ? atoi(argv[2]) : 200, bad = 0;
-        printf("Person bots against the CPU (%d matches each, button delay %d frames): matches won / points won. Match and rally: the normal bot\n", n, lag);
-        printf("| CPU form | very weak | beginner | normal | good | expert | match | rally |\n|---|---|---|---|---|---|---|---|\n");
-        static const int cols[5] = { 4, 0, 1, 2, 5 };
-        for (int fb = -2; fb <= 2; fb++) {
-            Result r[5];
-            for (int c = 0; c < 5; c++) { r[c] = run_games(0, fb, n, cols[c], lag); bad += r[c].unfinished > 0; }
-            printf("| %+d%s |", fb, fb == -2 ? " (Easy)" : fb == 2 ? " (Hard)" : "");
-            for (int c = 0; c < 5; c++) printf(" %.0f%% / %.0f%% |", r[c].win, r[c].share);
-            printf(" %.0f s | %.1f hits |\n", r[2].secs, r[2].rally);
+        printf("Person bots against the CPU (form 0; %d matches each, button delay %d frames)\n", n, lag);
+        printf("| person | matches won | points won | match | rally | misses a plain ball | CPU misses a plain ball |\n|---|---|---|---|---|---|---|\n");
+        static const int rows[6] = { 4, 0, 3, 1, 2, 5 };
+        for (int i = 0; i < 6; i++) {
+            Result r = run_games(0, 0, n, rows[i], lag); bad += r.unfinished > 0;
+            printf("| %s | %.0f%% | %.0f%% | %.0f s | %.1f hits | %.1f%% | %.1f%% |\n", PEOPLE[rows[i]].name, r.win, r.share, r.secs, r.rally, r.miss_plain, r.cpu_miss_plain);
         }
-        printf("\nCPU against the same CPU:\n| CPU form | match | rally | unfinished |\n|---|---|---|---|\n");
-        for (int f = -2; f <= 2; f++) { Result r = run_games(f, f, n, -1, 0); printf("| %+d | %.0f s | %.1f hits | %ld |\n", f, r.secs, r.rally, r.unfinished); bad += r.unfinished > 0; }
+        Result r = run_games(0, 0, n, -1, 0); bad += r.unfinished > 0;
+        printf("\nCPU against CPU: %.0f s a match, %.1f hits a rally, %ld unfinished\n", r.secs, r.rally, r.unfinished);
         return bad ? 1 : 0;
     }
     if (argc < 3) { fprintf(stderr, "pongcpu.sh A B [GAMES] [SKILL] | table [GAMES]\n"); return 2; }

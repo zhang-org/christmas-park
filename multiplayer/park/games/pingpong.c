@@ -76,6 +76,9 @@ typedef struct {
     int32_t idle;              // 0150 (second audit): frames the serve waited for a person who pressed nothing. At IDLE_SERVE a CPU serves for them
     int32_t power, serve_q, hit_tick, recv_x; // 0152, for the CPU: how hard the last shot was in Christmas Park's numbers (see POWER_), the serve's quality,
                                               // the tick it was hit (or the serve bounced), and where the one it goes to stood then
+    int32_t cpu[2];            // 0168: a CPU plays this side now (set every step by table_step): only then do CPU_FLOAT, CPU_DRIVE and CPU_AIM count
+    int32_t hit_x, came;       // 0168, for the CPU: where the hitter stood when they hit, and how hard the ball they returned was (Christmas Park's numbers)
+    int32_t strain[2];         // 0168: power shots and smashes side s had to face this rally (a PERFECT counts 2, at most STRAIN_MAX): Christmas Park's "off balance"
 } Table;
 
 #define TABLES 5 // teams: at most 5 against 5
@@ -92,6 +95,7 @@ typedef struct {
     int32_t wins[2], points[2]; // by team: matches won, points over all its matches
     Table t[TABLES];
     int16_t still[MAXP]; // 0150 (second audit): the pick screen: frames without a button from them. At IDLE_PICK a CPU picks for them (they count as a CPU there)
+    int32_t skip;        // 0168: every match still on was CPU against CPU: they finish by themselves, SKIP_STEPS steps a frame (Pong.finish is set too)
 } Pong;
 #define CPU_MARK (BTN_L | BTN_R | BTN_X | BTN_Y) // what cpu() holds on the pick screen: "I'm a CPU, pair me with anyone". A person never needs all four
 #define FAST 0x8000      // room.c's DEMO_SKIP: the how-to skips the pick screen and the "Get ready"
@@ -113,7 +117,8 @@ typedef struct {
 #define Z_MIN PX(44)
 #define Z_START PX(46)
 #define Z_MAX PX(54)
-#define REACH_X PX(34) // Christmas Park: 22 and 6. Wider here: returning was too hard (decision 0129)
+#define REACH_X PX(28) // Christmas Park: 22 and 6. Wider here: returning was too hard (decision 0129). It was 34 (+12) until version 30; Adam found that too
+                       // obvious and halved the extra (0168): +6. A charged swing follows it (+6 on the strong side, -8 on the other: 34 and 20, Christmas Park 28 and 14)
 #define REACH_BACK PX(10)
 // The automatic swing waits until the ball is this many frames from you. Christmas Park waits until it's 4 pixels in front (AUTO_HIT_FRONT, its
 // decision 0040: later, so there's time to start a charged hit). Its balls come at 1.1 to 1.6 pixels a frame (Medium), so that is about 3 frames.
@@ -128,6 +133,14 @@ typedef struct {
 #define FLOAT_FRAMES 64 // ... and floats it back high, ready to be smashed
 #define HEAT 6 // and the longer the rally, the faster the plain returns (Christmas Park: half as much) and the charged shots (up to this many frames)
 #define WIDE 12 // after this many hits the plain returns stop going to the middle: wider and wider, and after twice as many faster and flatter too. So someone also gets a point when nobody ever charges
+
+// 0168: what a CPU holds to tell the game how it returns a ball. Only on a side a CPU plays (Table.cpu): a person's L, R, X and Y do nothing in Ping Pong.
+// Christmas Park's CPU chooses its shot itself (think_cpu, cpu_hit); this CPU only has buttons, so these say it
+#define CPU_AIM_L BTN_L // its plain return goes to its left ...
+#define CPU_AIM_R BTN_R // ... or its right, 6 to 30 px from the middle (Christmas Park: cpu_aim_x for its normal shot), not to the middle like yours
+#define CPU_FLOAT BTN_X // a slow, high floater (its PLAN_WEAK) on a ball the automatic swing would return plainly: smash it!
+#define CPU_DRIVE BTN_Y // a plain return of a power shot or smash, where the automatic swing would float it (its PLAN_NORMAL on your smash)
+#define STRAIN_MAX 6    // Christmas Park's TIRED_MAX: after this many power shots in a rally (a PERFECT counts 2) the CPU can't dive or read your wind-up
 
 enum { TOUCH_NONE, TOUCH_NET, TOUCH_TABLE, TOUCH_FLOOR };
 // How hard a shot is for the CPU, Christmas Park's numbers (gba/src/games/pingpong.cpp, its CPU's "difficulty" is this + how far it must run): a lob, a plain
@@ -222,6 +235,7 @@ static void start_serve(Table *g) {
     g->timer = 0;
     g->server = (g->first + (deuce(g) ? played : played / 2)) % 2;
     g->hits = g->bounces = g->whiffed = g->hold = g->serve_pending = g->aiming = g->trail = 0;
+    g->strain[0] = g->strain[1] = 0;
     g->wait_release = 1;
     for (int p = 0; p < 2; p++) { g->p[p].charging = g->p[p].charge = 0; g->p[p].z = Z_START; }
     g->p[g->server].serve_dir = g->p[g->server].x > 0 ? -1 : 1;
@@ -277,6 +291,7 @@ static void big_hit(Table *g, int trail) { // PERFECT: everything stops for a mo
 }
 static void after_hit(Table *g, int p, int shot) {
     g->hit_tick = g->tick; g->recv_x = g->p[!p].x;
+    g->hit_x = g->p[p].x; g->came = shot == SHOT_SERVE ? 0 : g->power; // (for the CPU: g->power is still the ball p just returned)
     g->hitter = p;
     g->shot = shot;
     g->bounces = g->whiffed = g->trail = g->late = 0;
@@ -293,8 +308,9 @@ static void swing(Table *g, int p, Spot at) {
 
 static void push(Table *g, int p, int n, int32_t depth) { // no button, or held too long
     int32_t tx = clamp(g->ball.x / 2, PX(-16), PX(16));
-    int wide = clamp((g->hits - WIDE) * 2, 0, 34);
-    if (wide) tx = clamp(tx + range(g, -wide, wide) * PONE, PX(-36), PX(36));
+    int wide = clamp((g->hits - WIDE) * 2, 0, 34), aim = g->cpu[p] && n < FLOAT_FRAMES ? (g->held[p] & CPU_AIM_L ? -1 : g->held[p] & CPU_AIM_R ? 1 : 0) : 0;
+    if (aim) tx = side(p) * aim * range(g, 6, 30) * PONE; // 0168: a CPU places its plain return, like Christmas Park's
+    else if (wide) tx = clamp(tx + range(g, -wide, wide) * PONE, PX(-36), PX(36));
     swing(g, p, ball_spot(g));
     g->ball.spin = 0;
     g->ball.dip = n < 26 ? (26 - n) * PX(0.015) : 0;
@@ -337,6 +353,7 @@ static void release(Table *g, int p, int b) {
     }
     int32_t dz = seen_dz(&s, p);
     int pct = me->charge * 100 / CHARGE_FULL, sweet = dz >= PX(-9) && dz <= PX(3), perfect = pct >= 75 && sweet, high = g->ball.h >= PX(16);
+    g->strain[!p] = clampi(g->strain[!p] + (perfect ? 2 : 1), 0, STRAIN_MAX); // 0168: the other side is a bit more off balance this rally (only the CPU minds)
     int to = -me->charging, aim = b & BTN_LEFT ? -1 : b & BTN_RIGHT ? 1 : 0; // forehand goes left, backhand right
     int width = (aim == to ? 38 : aim == -to ? 12 : 26) - range(g, 0, perfect ? 2 : 8);
     int slow = high ? 37 : 44, fast = high ? 23 : 30; // a bit slower than Christmas Park (34, 40, 20, 27)
@@ -527,7 +544,8 @@ static void check_hit(Table *g) {
     int32_t dx = iabs(side(p) * g->ball.x - me->x), dz = reach_dz(g, p), v = toward(&g->ball, p);
     int hard = g->shot == SHOT_POWER || g->shot == SHOT_SMASH || (g->shot == SHOT_SERVE && g->perfect);
     if (g->ball.h >= HIT_MIN_H && dz >= -(soon_gone(g, p, hard) ? EARLY_FRAMES : AUTO_FRAMES) * v && dz <= REACH_BACK && dx <= (hard ? FAST_REACH : REACH_X)) {
-        if (hard) push(g, p, FLOAT_FRAMES, PX(18));
+        int cpu = g->cpu[p] ? g->held[p] : 0; // 0168: a CPU may float an easy ball or drive back a hard one (CPU_FLOAT, CPU_DRIVE)
+        if (hard ? !(cpu & CPU_DRIVE) : cpu & CPU_FLOAT) push(g, p, FLOAT_FRAMES, PX(18));
         else push(g, p, 58 - clamp(g->hits, 0, 38), PX(22)); // slow at first, faster as the rally goes on
     } else if (!g->whiffed && dz > REACH_BACK && dx <= REACH_X + PX(14)) {
         g->whiffed = 1;
@@ -614,19 +632,21 @@ static void play(Table *g, const int buttons[2]) {
 static int finished(const Table *g) { return g->phase == DONE && g->timer >= DONE_CHEER; }
 static int cpu_table(const Table *g, const Match *m, int p, int held, int vs_cpu);
 static int by_cpu(const Pong *P, const Table *g, const Match *m, int s) { int q = g->seat[s]; return !m->here[q] || P->finish || m->cpus >> q & 1 || (s == g->server && g->idle >= IDLE_SERVE); } // a CPU plays side s now (0152: it tires only against a CPU)
-static void table_step(Pong *P, int k, Match *m) {
+static int person_at(const Table *g, const Match *m, int s) { int q = g->seat[s]; return m->here[q] && !(m->cpus >> q & 1); } // a person plays side s (not a CPU, not on a break)
+static void table_step(Pong *P, int k, Match *m, int quiet) { // quiet: a step of CPUs finishing by themselves (0168): no sounds
     Table *g = &P->t[k];
     int buttons[2], server = g->seat[g->server];
     if (g->phase == SERVE && m->here[server] && !P->finish && !m->pressed[server]) g->idle += g->idle < IDLE_SERVE; else g->idle = 0; // any button: theirs again.
         // Only new presses count, on purpose: a held A serves by itself (the aim bar runs out), and a stuck button or a thumb resting on the D-pad must not make it wait for ever
     for (int s = 0; s < 2; s++) {
         int q = g->seat[s];
-        if (m->here[q] && !P->finish && !(s == g->server && g->idle >= IDLE_SERVE)) { buttons[s] = m->held[q]; g->lag[s] = clampi(m->lag[q], 0, LAG_MAX); continue; }
+        if (m->here[q] && !P->finish && !(s == g->server && g->idle >= IDLE_SERVE)) { buttons[s] = m->held[q]; g->lag[s] = clampi(m->lag[q], 0, LAG_MAX); g->cpu[s] = m->cpus >> q & 1; continue; }
         buttons[s] = g->bot[s] = cpu_table(g, m, q, g->bot[s], by_cpu(P, g, m, !s)); // they left (teams), or the boss let CPUs finish (0148): a CPU finishes their match (0146), from this state only, like cpu()
-        g->lag[s] = 0;
+        g->lag[s] = 0; g->cpu[s] = 1;
     }
     g->noises = 0;
     play(g, buttons);
+    if (quiet) return;
     for (int i = 0; i < g->noises; i++) {
         if (g->noise_who[i] != 3) { if (m->here[g->seat[g->noise_who[i] - 1]]) sfx(m, g->noise_id[i], g->seat[g->noise_who[i] - 1]); }
         else if (!m->teams) sfx(m, g->noise_id[i], EVERYONE);
@@ -719,6 +739,16 @@ static int closest(const Pong *P) {
     return best;
 }
 static int matches_on(const Pong *P) { int n = 0; for (int k = 0; k < P->tables; k++) n += !finished(&P->t[k]); return n; }
+// 0168 (Charly: "you should be able to skip CPU vs CPU matches so you don't have to wait"): a person still plays one of the matches that are on.
+// When none does (everyone left at those tables is a CPU: the room's, one on a break, or one playing for someone who left), the matches finish by
+// themselves at once: Pong.finish as when the boss holds A (0148), and SKIP_STEPS steps a frame, so even a whole match is over in about 2 seconds.
+// The same game, the same rules and points, from the score as it is; only faster, and without sounds. The boss's hold A is as before: it lets CPUs finish
+// matches people still play, at the normal speed
+#define SKIP_STEPS 60 // about 1 us a step on a Mac, so perhaps 20 on a Miyoo: 60 steps at 5 tables is about 6 ms a frame (1 to 2 at the usual 1 or 2 tables)
+static int people_playing(const Pong *P, const Match *m) {
+    for (int k = 0; k < P->tables; k++) if (!finished(&P->t[k]) && (person_at(&P->t[k], m, 0) || person_at(&P->t[k], m, 1))) return 1;
+    return 0;
+}
 // 0148: the boss may let CPUs finish the other matches once their own is over (or they have none), while another one is still on
 static int can_finish(const Pong *P, const Match *m, int p) {
     return P->stage == MATCHES && !P->finish && p >= 0 && p < MAXP && p == m->boss && m->here[p] && (P->table[p] < 0 || finished(&P->t[P->table[p]])) && matches_on(P);
@@ -727,7 +757,7 @@ static void step(void *state, Match *m) {
     Pong *P = state;
     if (!m->teams) { // 1 against 1: exactly as before 0146
         Table *g = &P->t[0];
-        table_step(P, 0, m);
+        table_step(P, 0, m, 0);
         for (int p = 0; p < 2; p++) m->score[g->seat[p]] = g->score[p];
         if (finished(g)) m->over = 1;
         return;
@@ -737,9 +767,14 @@ static void step(void *state, Match *m) {
     else if (P->stage == INTRO) { if (P->timer >= INTRO_FRAMES) { P->stage = MATCHES; P->timer = 0; P->hold = 0; sfx(m, SFX_GO, EVERYONE); } }
     else {
         int done = 1;
+        if (!P->skip && matches_on(P) && !people_playing(P, m)) { // 0168: only CPUs play the matches still on: they finish by themselves, nobody waits for them
+            P->skip = P->finish = 1; P->hold = 0;
+            for (int p = 0; p < MAXP; p++) if (P->table[p] >= 0 && P->watch[p] < 0) P->watch[p] = P->table[p];
+        }
         for (int k = 0; k < P->tables; k++) {
             Table *g = &P->t[k];
-            table_step(P, k, m); // also when it's over: they still cheer. Someone who left: a CPU finishes it
+            table_step(P, k, m, 0); // also when it's over: they still cheer. Someone who left: a CPU finishes it
+            for (int i = 0; P->skip && i < SKIP_STEPS && !finished(g); i++) table_step(P, k, m, 1); // 0168: fast, the rules as they are, from the score as it is
             done &= finished(g);
         }
         int near = closest(P);
@@ -1097,7 +1132,8 @@ static void draw(const void *state, const Match *m, int me) {
     }
     int on = matches_on(P);
     if (on && (k != own || own < 0 || finished(&P->t[own]) || P->finish)) { // 0148: watching while matches are still on: how many, over the hint (the news line is at the top)
-        snprintf(t, sizeof t, "Waiting for %d match%s", on, on == 1 ? "" : "es");
+        if (P->skip) snprintf(t, sizeof t, on == 1 ? "CPUs finish the last match" : "CPUs finish the last %d matches", on); // 0168: only CPUs left, fast
+        else snprintf(t, sizeof t, "Waiting for %d match%s", on, on == 1 ? "" : "es");
         rect(120 - text_width(t) / 2 - 6, 146, text_width(t) + 12, 15, RGB(16, 24, 72)); text(120, 153, t, YELLOW);
     }
     if (can_finish(P, m, me)) { // the boss: "CPUs finish the other matches", a green bar while A is held
@@ -1149,99 +1185,125 @@ static int demo_table(const Table *g, const Match *m, int p, int line) {
     return b;
 }
 
-// The CPU (0152): it plays like Christmas Park's CPU, between its Easy and its Hard (Adam: never better than Hard, never worse than Easy), by its form
-// (cpu_form, 0144): -2 is Easy's numbers, +2 Hard's, in between in steps (CPU_STEP). Like there, every ball the person hits is rated once: how hard the shot
-// is (Table.power, Christmas Park's numbers) plus how far the CPU must run for the time it has, plus a small wobble. Too hard (miss_from): it misses, standing
-// just out of reach; a PERFECT smash or serve it still gets back now and then (its chances, closer is easier). Easy balls (attack_below) and high ones it attacks
-// with a power shot, never a PERFECT one, a bit harder on Hard; the rest it returns the plain way (the game's automatic swing: a hard shot floats back high).
-// It starts running only after its reaction time, never runs the wrong way, and serves ok (Easy) to strong (Hard), with spin more often on Hard.
+// The CPU (0168): every CPU plays like Christmas Park's Ping Pong CPU on Medium (gba/src/games/pingpong.cpp: LEVELS[1], think_cpu(), cpu_hit(),
+// move_cpu(), read_wind_up()), against people and against CPUs alike. Adam chose it after Charly's playtest ("mine just stood in the middle and usually
+// returned every shot"). Until version 29 it was between Christmas Park's Easy and Hard by its form (0152, mostly near Easy), only attacked while it
+// wasn't ahead and never at deuce (0155), and its plain returns went to the middle like everyone's, so it hardly ever had to move or made you move.
+// Like there, every ball you hit is rated once: how hard your shot is (Table.power, Christmas Park's numbers) plus how far it must run for the time it has
+// (its speed; it dives for your power shots and smashes, less as a rally wears it down: Table.strain) plus a small wobble. Then, like think_cpu():
+// - too hard (miss_from 92): it misses, standing just out of reach. A PERFECT smash it still blocks back now and then (35%, 80% when it goes close to it);
+// - hard (weak_from 62, and a growing chance from 36): a slow, high floater (smash it!). A strong serve comes back as one 3 times in 10;
+// - easy (under attack_below 20, or a floater of yours): it attacks with a power shot (a fifth to a third of the meter, never PERFECT), away from you;
+// - the rest: a plain return, placed like its normal shot (away from you half the time, 6 to 30 px from the middle), also on your power shot when it
+//   isn't hard enough for a floater. A PERFECT fast serve it gets back 7 times in 10 (mostly as a floater), a PERFECT spin serve 3 times in 4.
+// It stands with the ball on the side of its paddle for the shot it chose, starts running only after its reaction time (10 frames), and after its own
+// shot walks a third of the way back to the middle, a moment later after a hard ball. While you hold A or B for a power shot it reads where it will go
+// and drifts that way, slowly (after 12 frames of charge, up to 14 px, less when off balance). It serves from a corner, mostly across the table, ok or
+// strong on the serve bar (never PERFECT), with spin 1 time in 5.
+// What stays kinder for people (0129): your reach, your walking speed, the slow ball early in a rally, the automatic swing and its timing, the floater
+// when you return a hard ball. This CPU walks as fast as you and reaches as far; it misses what Christmas Park's would miss. Its shots are the game's
+// shots (the automatic swing's speed, the power shot's), so the ball is no faster than before: it only tells the game where to put it (CPU_AIM_L ...).
 // Every ball and serve is decided from a hash of m->seed and the score (luck()), never from a die: cpu() reads the state only, so every Miyoo agrees.
-typedef struct { int16_t react, speed, lob, miss, perfect_back, close_back, smash_save, fast_back, spin_back, serve_off, spin, pct_lo, pct_hi, attack; } Level;
-static const Level CPU_EASY = { 12, 95, 20, 82, 30, 20, 70, 60, 65, 11, 0, 0, 15, 14 }, CPU_HARD = { 8, 130, 60, 102, 60, 40, 0, 90, 85, 5, 45, 40, 50, 28 };
-// Christmas Park's LEVELS (reaction, speed in hundredths of a pixel; lob: how often it smashes a high ball, %; miss_from, perfect_return, perfect_return_close, smash_save, perfect_serve_return, perfect_spin_return),
-// its serves (58 frames on Easy, 44 and spin 45% on Hard: here ok and strong on the serve bar) and its attacks (46 frames on Easy, 34 on Hard: here a power
-// shot with this much of the meter; attack: its attack_below, 14 and 28: a ball of yours easier than this (a plain return it needn't run far for) it attacks).
-// 0155: until version 27 it attacked only lobs, so against people it never won a point by itself: an honest person bot (pongcpu.sh, Christmas Park's test
-// bots as the model) won every match against every level, also Hard. Attacking easy balls is Christmas Park's own rule; only against a person (vs_cpu 0):
-// CPU against CPU is as before
-// Not in Christmas Park (its CPU only ever plays you): when a CPU plays a CPU, after TIRED_FROM hits in a rally every ball is a bit harder for it (+6 a hit: 10 hits
-// are like a power shot). Two CPUs would rally for minutes: here the plain returns speed up and go wide too (HEAT, WIDE), but this CPU walks as fast as a person.
-// Against a person (0152, fixer) it plays exactly its level for the first TIRED_PERSON hits of a rally (Adam: Easy never weaker than Christmas Park's Easy, Hard
-// never stronger than its Hard), and tires only in a longer rally: without that a CPU that never misses a plain ball made matches of 6 minutes (pongcpu.sh).
-// A very large TIRED_PERSON makes it exactly Christmas Park's CPU at any length
+typedef struct { int16_t react, speed, miss, weak_from, weak_range, attack, perfect_back, close_back, smash_save, fast_back, fast_float, spin_back, strong_float,
+                 dash, read_delay, read_shift, serve_off, spin, pct_lo, pct_hi; } Level;
+// Christmas Park's Medium: reaction 10, speed 1.1 (hundredths here), miss_from 92, weak_from 62 (range 26), attack_below 20, perfect_return 35 (+45 close),
+// smash_save 0, perfect_serve_return 70 (80% as a floater), perfect_spin_return 75, good_serve_floater 30, smash_dash 1.4, read_delay 12, read_shift 14.
+// Its serve (52 frames, between Easy's 58 and Hard's 44) is here between ok and strong on the bar (serve_off: Easy was 11, Hard 5); its attack
+// (40 frames, between 46 and 34) a power shot with 20 to 32% of the meter (Easy was 0-15%, Hard 40-50%)
+static const Level CPU_MEDIUM = { 10, 110, 92, 62, 26, 20, 35, 45, 0, 70, 80, 75, 30, 140, 12, 14, 8, 20, 20, 32 };
+// Not in Christmas Park (its CPU only ever plays you): when a CPU plays a CPU, after TIRED_FROM hits in a rally every ball is a bit harder for it (+6 a hit:
+// 10 hits are like a power shot), or two CPUs would rally for minutes. Against a person it tires only after TIRED_PERSON hits (0152): a long rally still ends.
+// Christmas Park's long rallies end because its balls get faster; here the plain returns speed up and go wide too (HEAT, WIDE) for everyone
 #define TIRED_PERSON 16
-
-// 0155 fixer: the CPU attacks a person's easy balls only while it isn't ahead (level or behind: ATTACK_LEAD 1), and never at deuce (4-4 and after:
-// there it only pushes the ball back, so the end of a close match is the person's to win, and every match ends; attacking at deuce made matches of a
-// very weak player last 13 minutes, some never ended). A person who leads always meets the CPU's attacks; one who falls behind gets easy balls back
-#define ATTACK_LEAD 1
 #define TIRED_FROM 4
-static const int8_t CPU_STEP[5] = { 0, 1, 1, 2, 4 }; // form -2 .. +2: quarters of the way from Easy to Hard. Weak CPUs (0129): most are near Easy, only form +2 (1 in 9) is Hard
 static int luck(uint32_t seed, int a, int b, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
-static Level cpu_level(int form) {
-    int k = CPU_STEP[clampi(form, -2, 2) + 2];
-    const int16_t *e = &CPU_EASY.react, *h = &CPU_HARD.react;
-    Level l; int16_t *o = &l.react;
-    for (int i = 0; i < (int)(sizeof l / sizeof *o); i++) o[i] = (int16_t)(e[i] + (h[i] - e[i]) * k / 4);
-    return l;
-}
-enum { PLAN_ATTACK, PLAN_NORMAL, PLAN_ERROR };
-// How the CPU answers the ball on its way to it (the rating above). Also for the measure in test.c (pong_cpu_stories)
+enum { PLAN_ATTACK, PLAN_NORMAL, PLAN_WEAK, PLAN_ERROR };
+// How the CPU answers the ball on its way to it (the rating above, Christmas Park's think_cpu())
 static int cpu_plan(const Table *g, const Level *L, uint32_t ball, int s, int32_t land, int frames, int vs_cpu) {
-    int hard = g->shot == SHOT_POWER || g->shot == SHOT_SMASH, perfect = g->perfect && (hard || g->shot == SHOT_SERVE);
+    int hard = g->shot == SHOT_POWER || g->shot == SHOT_SMASH, perfect = g->perfect && hard, serve = g->shot == SHOT_SERVE, q = g->serve_q >> 1;
     int total = frames + g->tick - g->hit_tick, avail = total - L->react > 1 ? total - L->react : 1;
-    // How far it must run for the time it has, rated the way Christmas Park rates it: its reach (14 px, the ball 7 px to the side) and its CPU's speed, so a
+    int dash = hard ? 100 + (L->dash - 100) * (STRAIN_MAX - g->strain[s]) / STRAIN_MAX : 100; // it dives for a power shot, less when off balance
+    // How far it must run for the time it has, rated the way Christmas Park rates it: its reach (14 px, the ball 7 px to the side) and its speed, so a
     // ball is as hard here as the same ball there (this CPU walks like a person, and reaches as far, but it misses what Christmas Park's would miss)
     int32_t dist = iabs(land - g->recv_x) - PX(14 - 7);
-    int run = dist > 0 ? (int)((int64_t)dist * 100 / ((int64_t)PX(1) * L->speed / 100 * avail)) : 0; // in hundredths: 100 is only just
+    int run = dist > 0 ? (int)((int64_t)dist * 100 / ((int64_t)PX(1) * L->speed / 100 * dash / 100 * avail)) : 0; // in hundredths: 100 is only just
     int from = vs_cpu ? TIRED_FROM : TIRED_PERSON, tired = g->hits > from ? (g->hits - from) * 6 : 0; // a long rally tires it (see TIRED_FROM)
-    int difficulty = g->power + run * 60 / 100 + tired + luck(ball, 20, 20, 17) - 8, plan = difficulty >= L->miss ? PLAN_ERROR : PLAN_NORMAL;
-    if (g->shot == SHOT_SERVE && g->serve_q >= 6) plan = luck(ball, 21, 21, 100) < ((g->serve_q & 1) ? L->fast_back : L->spin_back) ? PLAN_NORMAL : PLAN_ERROR; // a PERFECT serve
-    else if (perfect && plan == PLAN_ERROR) plan = luck(ball, 22, 22, 100) < L->perfect_back + (dist < PX(18) ? L->close_back : 0) ? PLAN_NORMAL : PLAN_ERROR;
-    else if (hard && plan == PLAN_ERROR && luck(ball, 23, 23, 100) < L->smash_save) plan = PLAN_NORMAL;
-    if (plan == PLAN_NORMAL && g->power == POWER_LOB && !hard && g->shot != SHOT_SERVE && luck(ball, 24, 24, 100) < L->lob) plan = PLAN_ATTACK; // a high, slow ball: smash it
-    else if (plan == PLAN_NORMAL && !hard && g->shot != SHOT_SERVE && difficulty < L->attack && !vs_cpu && !deuce(g) && g->score[s] - g->score[!s] < ATTACK_LEAD) plan = PLAN_ATTACK; // an easy ball from a person: attack it (0155)
+    int difficulty = g->power + run * 60 / 100 + tired + luck(ball, 20, 20, 17) - 8, start = L->weak_from - L->weak_range;
+    int weak = difficulty <= start ? 0 : clampi((difficulty - start) * 100 / L->weak_range, 0, 100), plan = -1;
+    if (serve && q == 2 && weak < L->strong_float) weak = L->strong_float; // a strong serve: often a floater
+    if (difficulty >= L->miss) plan = PLAN_ERROR;
+    else if (difficulty >= L->weak_from || luck(ball, 25, 25, 100) < weak) plan = PLAN_WEAK;
+    else if (serve && difficulty >= L->miss - 12) plan = PLAN_WEAK; // a serve close to an ace: it just gets it back
+    if (perfect && plan == PLAN_ERROR) { if (luck(ball, 22, 22, 100) < L->perfect_back + (dist < PX(18) ? L->close_back : 0)) plan = PLAN_WEAK; } // it blocks it back
+    else if (plan < 0) plan = difficulty < L->attack || g->power == POWER_LOB ? PLAN_ATTACK : PLAN_NORMAL; // an easy ball, or a floater of yours: attack it
+    if (hard && !perfect && plan == PLAN_ERROR && luck(ball, 23, 23, 100) < L->smash_save) plan = PLAN_WEAK;
+    if (serve && q == 3) { // a PERFECT serve
+        if (g->serve_q & 1) plan = luck(ball, 21, 21, 100) >= L->fast_back ? PLAN_ERROR : luck(ball, 26, 26, 100) < L->fast_float ? PLAN_WEAK : PLAN_NORMAL;
+        else plan = luck(ball, 21, 21, 100) < L->spin_back ? PLAN_WEAK : PLAN_ERROR;
+    }
     return plan;
 }
+static int toward_x(int32_t from, int32_t to, int32_t near) { return to > from + near ? BTN_RIGHT : to < from - near ? BTN_LEFT : 0; }
 static int cpu_table(const Table *g, const Match *m, int p, int held, int vs_cpu) { // held: what it held the frame before (m->held[p], or Table.bot for someone who left). vs_cpu: a CPU plays the other side
     int s = p == g->seat[1], d = side(s), down = held & (BTN_A | BTN_B), walk = held & (BTN_LEFT | BTN_RIGHT);
-    const Player *me = &g->p[s];
+    const Player *me = &g->p[s], *you = &g->p[!s];
     uint32_t match = m->seed + p * 1299709u, ball = match + g->hits * 7919u + (g->score[0] * 32 + g->score[1]) * 104729u;
-    Level L = cpu_level(cpu_form(m, p));
+    const Level *L = &CPU_MEDIUM;
+    int32_t near = walk ? PX(2) : PX(6), away = -you->x > 0 ? -1 : 1; // where the other one stands, as this CPU sees it, is -you->x: away is the other side
     int aim = luck(ball, 2, 2, 5);
     aim = aim < 2 ? BTN_LEFT : aim < 4 ? BTN_RIGHT : 0;
     if (g->phase == SERVE) {
         if (g->server != s) return 0;
-        if (!g->aiming) return g->timer > 45 + luck(ball, 1, 3, 50) && !g->wait_release && !down ? luck(ball, g->target, 4, 100) < L.spin ? BTN_B : BTN_A : 0;
-        int off = L.serve_off - 3 + luck(ball, g->target, 5, 7); // in pixels on the bar: never a PERFECT serve
+        int stand_in = g->idle >= IDLE_SERVE; // only serving for a person who pressed nothing for 20 s (0150): from where they stand, an ok serve aimed anywhere
+        if (!g->aiming) { // from a corner (Christmas Park: CPU_SERVE_CORNER_X 34), then the serve bar
+            int32_t corner = (luck(ball, 1, 7, 2) ? 1 : -1) * PX(34);
+            int b = g->wait_release || g->timer > 150 || stand_in ? 0 : toward_x(me->x, corner, near);
+            if (b) return b;
+            return g->timer > 45 + luck(ball, 1, 3, 50) && !g->wait_release && !down ? luck(ball, g->target, 4, 100) < L->spin && !stand_in ? BTN_B : BTN_A : 0;
+        }
+        int off = (stand_in ? 11 : L->serve_off) - 3 + luck(ball, g->target, 5, 7); // in pixels on the bar: never a PERFECT serve
         if (luck(ball, g->target, 6, 2)) off = -off;
-        return g->mark < (g->target + off) * PONE ? down | (g->mark > 12 * PONE ? aim : 0) : aim;
+        int across = stand_in ? aim : luck(ball, 1, 8, 4) ? (me->x > 0 ? BTN_LEFT : BTN_RIGHT) : me->x > 0 ? BTN_RIGHT : BTN_LEFT; // mostly across the table, now and then down the line
+        return g->mark < (g->target + off) * PONE ? down | (g->mark > 12 * PONE ? across : 0) : across;
     }
     if (g->phase != RALLY) return 0;
-    int32_t to = 0, gap; // its own shot on its way: back to the middle
-    int b = 0, frames = 999, plan = PLAN_NORMAL, mine = g->hitter != s && !g->serve_pending;
-    if (mine && g->tick - g->hit_tick < L.react) return down; // still seeing where it goes
-    int key = me->charging ? me->charging : 1;
-    if (mine) {
-        Ball f = g->ball;
-        for (frames = 0; frames < 150 && d * f.z < me->z - PX(2); frames++) step_ball(&f);
-        int32_t land = d * f.x;
-        plan = cpu_plan(g, &L, ball, s, land, frames, vs_cpu);
-        key = me->charging ? me->charging : luck(ball, 9, 9, 4) ? (land >= me->x ? 1 : -1) : luck(ball, 10, 10, 2) ? 1 : -1; // forehand or backhand
-        int hard = g->shot == SHOT_POWER || g->shot == SHOT_SMASH || (g->shot == SHOT_SERVE && g->perfect);
-        if (plan == PLAN_ERROR) to = land + (me->x >= land ? 1 : -1) * ((hard ? FAST_REACH : REACH_X) + PX(6)); // just out of reach, on its side of the ball
-        else to = land - (plan == PLAN_ATTACK || me->charging ? key * PX(9) : 0); // an attack: the ball on the strong side
+    if (g->hitter == s) { // its own shot on its way: a third of the way back to the middle, after a hard ball a moment later (RECOVER_FROM_POWER 30, 60%)
+        if (down) return 0; // (it just let go)
+        if (you->charging && you->charge >= L->read_delay) { // it reads your wind-up: a forehand (A) goes to your left, its right. Slowly (READ_SPEED 0.4)
+            int32_t to = you->charging * PX(L->read_shift) * (STRAIN_MAX - g->strain[s]) / STRAIN_MAX;
+            return g->tick % 9 < 2 ? toward_x(me->x, to, PX(2)) : 0;
+        }
+        if (g->tick - g->hit_tick < imax(0, g->came - 30) * 60 / 100) return 0;
+        return toward_x(me->x, g->hit_x / 3, near);
     }
-    gap = to - me->x;
-    int near = walk ? PX(2) : PX(6);
-    if (gap > near) b = BTN_RIGHT; else if (gap < -near) b = BTN_LEFT;
-    if (!mine || (plan != PLAN_ATTACK && !me->charging)) return b;
-    int pct = L.pct_lo + luck(ball, 13, 13, L.pct_hi - L.pct_lo + 1), need = 8 + pct * CHARGE_FULL / 100 + 3; // frames of holding for that much of the meter
+    if (g->serve_pending) return 0; // the other one's serve: it looks where it goes once it has bounced
+    if (g->tick - g->hit_tick < L->react) return down; // still seeing where it goes
+    Ball f = g->ball;
+    int frames = 0;
+    for (; frames < 150 && d * f.z < me->z - PX(2); frames++) step_ball(&f);
+    int32_t land = d * f.x, to;
+    int plan = cpu_plan(g, L, ball, s, land, frames, vs_cpu);
+    int hard = g->shot == SHOT_POWER || g->shot == SHOT_SMASH || (g->shot == SHOT_SERVE && g->perfect); // the automatic swing floats these back
+    int dir = luck(ball, 9, 9, 2) ? away : luck(ball, 10, 10, 2) ? 1 : -1; // its plain return: away from you half the time
+    int key = me->charging ? me->charging : away < 0 ? 1 : -1; // an attack: a forehand goes to its left, a backhand to its right: away from you
+    if (plan == PLAN_ERROR) to = land + (me->x >= land ? 1 : -1) * ((hard ? FAST_REACH : REACH_X) + PX(6)); // just out of reach, on its side of the ball
+    else if (plan == PLAN_ATTACK || me->charging) to = land - key * PX(9); // the ball on the strong side
+    else if (plan == PLAN_NORMAL) to = land - dir * PX(7); // the ball on the side of its paddle for that shot (CPU_HAND_OFFSET)
+    else to = land;
+    int32_t gap = to - me->x;
+    int b = toward_x(me->x, to, near);
+    int sig = plan == PLAN_WEAK ? (hard ? 0 : CPU_FLOAT) : (dir < 0 ? CPU_AIM_L : CPU_AIM_R) | (hard ? CPU_DRIVE : 0); // how the automatic swing returns it
+    if (plan == PLAN_ERROR) sig = 0;
+    if (plan != PLAN_ATTACK && !me->charging) return b | sig;
+    // Christmas Park's Medium attack takes 40 frames and goes 16 to 34 px to the side away from you. Here a power shot with 20 to 32% of the meter takes as
+    // long, and a smash (on a high ball: a floater of yours) with up to 8%, the slowest there is (37 frames), held neither way: 18 to 26 px to that side
+    int lob = g->power == POWER_LOB, lo = lob ? 0 : L->pct_lo, hi = lob ? 8 : L->pct_hi;
+    int pct = lo + luck(ball, 13, 13, hi - lo + 1), need = 8 + pct * CHARGE_FULL / 100 + 3; // frames of holding for that much of the meter
     int let_go = luck(ball, 11, 11, 11) - 8; // where the ball is then: -8 to 2, the sweet spot (it never fills the meter enough for a PERFECT)
-    if (!down && (frames > need || frames < 12 || iabs(gap) > PX(10))) return b; // not yet, too late to start, or not there yet
-    if (down && me->charging && me->charge * 100 / CHARGE_FULL > pct + 10) return aim; // enough: it lets go (a little early, never a full meter)
-    if (g->bounces == 1 && reach_dz(g, s) >= PX(let_go) - d * g->ball.vz) return aim;
-    if (frames < 6) b = aim;
+    if (!down && (frames > need || frames < 12 || iabs(gap) > PX(10))) return b | (frames < 12 ? sig : 0); // not yet, not there yet, or too late to start: a plain return
+    if (down && me->charging && me->charge * 100 / CHARGE_FULL > pct + 10) return 0; // enough: it lets go (a little early, never a full meter)
+    if (g->bounces == 1 && reach_dz(g, s) >= PX(let_go) - d * g->ball.vz) return 0;
+    if (frames < 6) b = 0;
     return b | (down ? down : key > 0 ? BTN_A : BTN_B);
 }
 
