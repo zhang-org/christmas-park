@@ -43,6 +43,8 @@ kw_packs() {
     [ -z "$(ls "$2" | grep -i '^who\.txt')" ] || kw_die "'$2' has a Miyoo's saves in it (who.txt): use the build folder (multiplayer/park/build.sh makes it), never a Miyoo's ChristmasPark folder."
     mkdir "$KW_T/ChristmasPark" && cp "$2"/* "$KW_T/ChristmasPark/" || kw_die "could not read '$2'."; kw_multi="$KW_T/ChristmasPark"
   fi
+  case "$kw_multi" in /*) kw_d="$kw_multi" ;; *) kw_d="$KW_REPO/$kw_multi" ;; esac
+  [ ! -d "$kw_d" ] || [ -f "$kw_d/christmas_park.png" ] || kw_die "the multiplayer build '$kw_d' is older than the Games entry (no christmas_park.png): run multiplayer/park/build.sh again."
   kw_list="${KIT_PACKS:-$HOME/.config/miyoo-kit/packs.txt}"
   {
     [ ! -f "$kw_list" ] || tr -d '\r' < "$kw_list" | awk '$1 != "christmas-park"'
@@ -50,11 +52,13 @@ kw_packs() {
     printf 'christmas-park %s\n' \
       "pack tools/miyoo/pack.txt" \
       "put ChristmasPark/ $kw_multi" \
-      "put Roms/GBA/christmas_park.gba $kw_rom" \
-      "put Roms/GBA/Imgs/christmas_park.png tools/miyoo/christmas_park.png" \
-      "put Roms/GBA/GBA_cache6.db tools/miyoo/GBA_cache6.db" \
-      "put Roms/favourite.json tools/miyoo/card-files/Roms/favourite.json" \
-      "put Roms/recentlist.json tools/miyoo/card-files/Roms/recentlist.json" \
+      "put Emu/ChristmasPark/ tools/miyoo/games-entry/Emu/ChristmasPark" \
+      "put Roms/ChristmasPark/christmas_park.gba $kw_rom" \
+      "put Roms/ChristmasPark/Imgs/christmas_park.png tools/miyoo/christmas_park.png" \
+      "put Roms/ChristmasPark/miyoogamelist.xml tools/miyoo/games-entry/Roms/ChristmasPark/miyoogamelist.xml" \
+      "put Roms/ChristmasPark/ChristmasPark_cache6.db tools/miyoo/games-entry/Roms/ChristmasPark/ChristmasPark_cache6.db" \
+      "put Roms/favourite.json tools/miyoo/games-entry/Roms/favourite.json" \
+      "put Roms/recentlist.json tools/miyoo/games-entry/Roms/recentlist.json" \
       "put .tmp_update/startup/christmas_park_guard.sh tools/miyoo/christmas_park_guard.sh" \
       "put .tmp_update/startup/christmas_park_title.sh tools/miyoo/card-files/.tmp_update/startup/christmas_park_title.sh"
   } > "$KW_T/packs.txt" || kw_die "could not write the packs list."

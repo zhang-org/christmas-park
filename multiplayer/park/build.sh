@@ -6,7 +6,8 @@ docker run --rm --platform linux/arm/v7 -v "$PWD/..":/w -w /w/park gcc:10-bullse
   [ build/arm/assets.o -nt assets/assets.c ] || gcc $F -c assets/assets.c -o build/arm/assets.o
   gcc $F -O3 -DRETRO_API="__attribute__((visibility(\"default\")))" -shared -s -o build/arm/park_libretro.so core.c link.c net.c room.c gfx.c games/*.c build/arm/assets.o assets/sounds.c assets/sounds.S &&
   readelf -V build/arm/park_libretro.so | grep -o "GLIBC_[0-9.]*" | sort -u | tr "\n" " "; nm -D build/arm/park_libretro.so | grep -c " T retro_"' &&
-rm -rf build/card && mkdir -p build/card/ChristmasPark && cp build/arm/park_libretro.so park_libretro.info park.sh wifi.sh nets.sh far.sh build/card/ChristmasPark/ && cp -R app build/card/App &&
+rm -rf build/card && mkdir -p build/card/ChristmasPark && cp build/arm/park_libretro.so park_libretro.info park.sh wifi.sh nets.sh far.sh build/card/ChristmasPark/ &&
+cp christmas_park_icon.png build/card/ChristmasPark/christmas_park.png && # the Games entry's icon (make_icon.py draws it) cp -R app build/card/App &&
 { [ -f ../relay/family.secret ] || echo "WARNING: no relay/family.secret: this card can play Nearby and LAN only (no Direct, no Server). Don't gift it." >&2; } &&
 { [ ! -f ../relay/family.secret ] || { cp ../relay/family.secret build/card/ChristmasPark/far.cfg && cp /etc/ssl/cert.pem build/card/ChristmasPark/ca.pem; }; } && # far away games; never publish far.cfg
 ls -l build/card/ChristmasPark

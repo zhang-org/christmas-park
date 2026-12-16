@@ -6,7 +6,7 @@
 #
 # Usage: tools/miyoo/setup-card.sh <card-folder> [--rom <christmas_park.gba>] [--clear-state] [--remove-guard]
 #   <card-folder>  where the SD card is mounted, e.g. /Volumes/ONION
-#   --rom FILE     also copy the ROM to Roms/GBA/christmas_park.gba
+#   --rom FILE     also copy the ROM to Roms/GBA/christmas_park.gba (Roms/ChristmasPark/ on a card with the Games entry)
 #                  and set the game's save states aside as <name>.old, always:
 #                  another version's state would freeze the new game
 #   --clear-state  only set the save states aside (if you copied a new ROM by hand)
@@ -163,8 +163,10 @@ statefiles() { find "$CARD/Saves/CurrentProfile/states" "$CARD/Saves/GuestProfil
 if [ -n "$ROM" ]; then
   [ -f "$ROM" ] || die "ROM file '$ROM' not found."
   case "$ROM" in *.gba) ;; *) warn "'$ROM' does not end in .gba; copying it anyway." ;; esac
-  DEST="$CARD/Roms/GBA/$ROMNAME.gba"
-  mkdir -p "$CARD/Roms/GBA" || die "could not create $CARD/Roms/GBA"
+  # a card the kit has moved to the Games entry (kit plan stage F) has the game in Roms/ChristmasPark: never a second copy in Roms/GBA
+  RDIR=GBA; [ ! -d "$CARD/Roms/ChristmasPark" ] || RDIR=ChristmasPark
+  DEST="$CARD/Roms/$RDIR/$ROMNAME.gba"
+  mkdir -p "$CARD/Roms/$RDIR" || die "could not create $CARD/Roms/$RDIR"
   if [ -f "$DEST" ] && cmp -s "$ROM" "$DEST"; then
     say "ROM: $DEST is already this exact ROM."
   else
@@ -191,7 +193,7 @@ LIST
 fi
 
 # macOS adds a hidden ._ file to what it writes on a card; Onion would show the ROM's as a second game.
-rm -f "$CFGDIR/._retroarch.cfg" "$CARD/Roms/GBA/._$ROMNAME.gba" "$BATDIR/._warnAt" "$BATDIR/._exitAt"
+rm -f "$CFGDIR/._retroarch.cfg" "$CARD/Roms/GBA/._$ROMNAME.gba" "$CARD/Roms/ChristmasPark/._$ROMNAME.gba" "$BATDIR/._warnAt" "$BATDIR/._exitAt"
 
 say "Done. Save files were not touched."
 [ "$BAD" = 1 ] && exit 2

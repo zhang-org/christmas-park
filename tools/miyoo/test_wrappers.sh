@@ -15,6 +15,7 @@ check() { if eval "$2"; then ok=$((ok + 1)); echo "ok   $1"; else bad=$((bad + 1
 R="$T/repo"; mkdir -p "$R/tools/miyoo" "$R/multiplayer/park/device" "$R/multiplayer/park/build/card/ChristmasPark" "$R/gba"
 cp "$HERE"/*.sh "$HERE/pack.txt" "$R/tools/miyoo/" && cp "$HERE/../../multiplayer/park/device/deploy.sh" "$R/multiplayer/park/device/" || exit 1
 printf 'core\n' > "$R/multiplayer/park/build/card/ChristmasPark/park_libretro.so"; printf 'sh\n' > "$R/multiplayer/park/build/card/ChristmasPark/park.sh"
+printf 'png\n' > "$R/multiplayer/park/build/card/ChristmasPark/christmas_park.png"
 mkdir -p "$T/miyoo-kit"
 cat > "$T/miyoo-kit/kit" <<'KIT'
 #!/bin/sh
@@ -26,7 +27,7 @@ export KIT_PACKS="$T/mine.txt" FAKE_LOG="$T/log"
 printf '# my packs list\nothergame repo /somewhere/other\nchristmas-park repo /an/old/checkout\nchristmas-park pack /an/old/pack.txt\n' > "$KIT_PACKS"
 # a ROM (byte 178 is 0x96, as in a GBA ROM header), a multiplayer build, a setup folder, an empty card
 { dd if=/dev/zero bs=178 count=1 2>/dev/null; printf '\226'; dd if=/dev/zero bs=13 count=1 2>/dev/null; } > "$T/christmas_park.gba"
-mkdir -p "$T/multi" "$T/Onion OS Setup" "$T/card" && printf 'core\n' > "$T/multi/park_libretro.so" && printf 'sh\n' > "$T/multi/park.sh"
+mkdir -p "$T/multi" "$T/Onion OS Setup" "$T/card" && printf 'core\n' > "$T/multi/park_libretro.so" && printf 'sh\n' > "$T/multi/park.sh" && printf 'png\n' > "$T/multi/christmas_park.png"
 MC="$R/tools/miyoo/make-card.sh"; RS="$R/tools/miyoo/reset-miyoo.sh"; SC="$R/tools/miyoo/setup-card.sh"; DP="$R/multiplayer/park/device/deploy.sh"
 run() { : > "$FAKE_LOG"; "$@" > "$T/out" 2>&1; RC=$?; }
 # with VAR=value ...: "VAR=value run ..." would keep VAR set after the function in a POSIX shell
@@ -38,8 +39,8 @@ run bash "$MC" "$T/Onion OS Setup" "$T/card" --rom "$T/christmas_park.gba" --mul
 check "runs kit card make with the card and the setup folder" '[ $RC = 0 ] && has "kit [card] [make] [$T/card] [--setup] [$T/Onion OS Setup]" "$FAKE_LOG"'
 check "the kit next to the repo is found (../miyoo-kit)" '[ -s "$FAKE_LOG" ]'
 check "the packs list: this checkout's Christmas Park" 'has "christmas-park repo $R" "$FAKE_LOG" && has "christmas-park pack tools/miyoo/pack.txt" "$FAKE_LOG"'
-check "the packs list: the given ROM and multiplayer build (copied)" 'grep -q "^christmas-park put Roms/GBA/christmas_park.gba /.*/christmas_park.gba$" "$FAKE_LOG" && grep -q "^christmas-park put ChristmasPark/ /.*/ChristmasPark$" "$FAKE_LOG"'
-check "the packs list: the small files from tools/miyoo" '[ "$(grep -c "^christmas-park put .* tools/miyoo/" "$FAKE_LOG")" = 6 ]'
+check "the packs list: the given ROM and multiplayer build (copied)" 'grep -q "^christmas-park put Roms/ChristmasPark/christmas_park.gba /.*/christmas_park.gba$" "$FAKE_LOG" && grep -q "^christmas-park put ChristmasPark/ /.*/ChristmasPark$" "$FAKE_LOG"'
+check "the packs list: the small files from tools/miyoo" '[ "$(grep -c "^christmas-park put .* tools/miyoo/" "$FAKE_LOG")" = 8 ]'
 check "the packs list: other games kept, the old Christmas Park lines dropped" 'has "othergame repo /somewhere/other" "$FAKE_LOG" && ! has "/an/old" "$FAKE_LOG"'
 check "says to check it with --check" 'has "with --check at the end" "$T/out"'
 run bash "$MC" "$T/Onion OS Setup" "$T/card" --rom "$T/christmas_park.gba" --multiplayer "$T/multi" --ssh --dry-run
@@ -59,11 +60,15 @@ printf 'x\n' > "$T/multi/who.txt"
 run bash "$MC" "$T/Onion OS Setup" "$T/card" --rom "$T/christmas_park.gba" --multiplayer "$T/multi"
 check "a multiplayer folder with saves (who.txt): refused" '[ $RC = 1 ] && has "who.txt" "$T/out" && [ ! -s "$FAKE_LOG" ]'
 rm -f "$T/multi/who.txt"
+rm -f "$T/multi/christmas_park.png"
+run bash "$MC" "$T/Onion OS Setup" "$T/card" --rom "$T/christmas_park.gba" --multiplayer "$T/multi"
+check "a multiplayer build from before the Games entry (no christmas_park.png): refused" '[ $RC = 1 ] && has "build.sh again" "$T/out" && [ ! -s "$FAKE_LOG" ]'
+printf 'png\n' > "$T/multi/christmas_park.png"
 
 echo "== reset-miyoo.sh"
 run bash "$RS" "$T/Onion OS Setup" 192.168.1.23
 check "runs kit ssh reset, --name gift by default, with the setup folder" '[ $RC = 0 ] && has "kit [ssh] [reset] [192.168.1.23] [--name] [gift] [--setup] [$T/Onion OS Setup]" "$FAKE_LOG"'
-check "the repo's own ROM and build by default" 'has "christmas-park put Roms/GBA/christmas_park.gba gba/christmas_park.gba" "$FAKE_LOG" && has "christmas-park put ChristmasPark/ multiplayer/park/build/card/ChristmasPark" "$FAKE_LOG"'
+check "the repo's own ROM and build by default" 'has "christmas-park put Roms/ChristmasPark/christmas_park.gba gba/christmas_park.gba" "$FAKE_LOG" && has "christmas-park put Emu/ChristmasPark/ tools/miyoo/games-entry/Emu/ChristmasPark" "$FAKE_LOG" && has "christmas-park put ChristmasPark/ multiplayer/park/build/card/ChristmasPark" "$FAKE_LOG"'
 check "other games kept (a family Miyoo's reset needs them)" 'has "othergame repo /somewhere/other" "$FAKE_LOG"'
 run bash "$RS" "$T/Onion OS Setup" 192.168.1.23 --name test-miyoo --like-new --dry-run --no-wait --backup "$T/bk"
 check "--name, --like-new, --dry-run, --no-wait go to the kit" 'has "[--name] [test-miyoo] [--setup] [$T/Onion OS Setup] [--like-new] [--dry-run] [--no-wait]" "$FAKE_LOG"'

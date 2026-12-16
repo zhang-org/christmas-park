@@ -6,7 +6,8 @@
 #
 # Usage: tools/miyoo/setup-card.sh <card-folder> [--rom <christmas_park.gba>] [--clear-state] [--remove-guard] [--dry-run]
 #   <card-folder>  where the SD card is mounted, e.g. /Volumes/ONION
-#   --rom FILE     also copy the ROM to Roms/GBA/christmas_park.gba and set the game's save states aside as <name>.old,
+#   --rom FILE     also copy the ROM to Roms/ChristmasPark/ (Roms/GBA/ on a card from before the Games entry) and set the
+#                  game's save states aside as <name>.old,
 #                  always: another version's state would freeze the new game (this part is setup-card-legacy.sh's)
 #   --clear-state  only set the save states aside (if you copied a new ROM by hand)
 #   --remove-guard take the save guard off the card again (its backups stay): runs setup-card-legacy.sh alone
@@ -27,7 +28,7 @@ while [ $# -gt 0 ]; do
     --clear-state)  CLEAR=1; shift ;;
     --remove-guard) REMOVE=1; shift ;;
     --dry-run)      DRY=1; shift ;;
-    -h|--help)      sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)      sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*)             kw_die "unknown option: $1 (try --help)" ;;
     *)              [ -z "$CARD" ] || kw_die "only one card folder, please (got two: '$CARD' and '$1')"; CARD="$1"; shift ;;
   esac

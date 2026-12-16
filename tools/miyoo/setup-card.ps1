@@ -15,7 +15,7 @@ PowerShell 5.1.
 The card's drive or folder, e.g. E:\
 
 .PARAMETER Rom
-Optional: also copy this ROM to Roms\GBA\christmas_park.gba and set the game's save states aside as <name>.old,
+Optional: also copy this ROM to Roms\ChristmasPark\ (Roms\GBA\ on a card from before the Games entry) and set the game's save states aside as <name>.old,
 always: another version's state would freeze the new game (this part runs setup-card-legacy.sh).
 
 .PARAMETER ClearState

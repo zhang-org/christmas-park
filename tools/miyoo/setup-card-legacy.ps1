@@ -17,7 +17,7 @@ PowerShell 5.1.
 The card's drive or folder, e.g. E:\
 
 .PARAMETER Rom
-Optional: also copy this ROM to Roms\GBA\christmas_park.gba and set the game's
+Optional: also copy this ROM to Roms\GBA\christmas_park.gba (Roms\ChristmasPark\ on a card with the Games entry) and set the game's
 save states aside as <name>.old, always: another version's state would freeze
 the new game.
 
@@ -182,8 +182,10 @@ Say ""
 if ($Rom -ne '') {
   if (-not (Test-Path -LiteralPath $Rom -PathType Leaf)) { Die "ROM file '$Rom' not found." }
   if ([System.IO.Path]::GetExtension($Rom).ToLower() -ne '.gba') { Warn "'$Rom' does not end in .gba; copying it anyway." }
-  $dest = P "Roms\GBA\$RomName.gba"
-  New-Item -ItemType Directory -Force -Path (P 'Roms\GBA') | Out-Null
+  # a card the kit has moved to the Games entry (kit plan stage F) has the game in Roms\ChristmasPark: never a second copy in Roms\GBA
+  $romDir = 'Roms\GBA'; if (Test-Path -LiteralPath (P 'Roms\ChristmasPark') -PathType Container) { $romDir = 'Roms\ChristmasPark' }
+  $dest = P "$romDir\$RomName.gba"
+  New-Item -ItemType Directory -Force -Path (P $romDir) | Out-Null
   $same = $false
   if (Test-Path -LiteralPath $dest) {
     $same = (Get-FileHash -LiteralPath $Rom).Hash -eq (Get-FileHash -LiteralPath $dest).Hash

@@ -3,7 +3,10 @@
 #   park.sh              from Onion's Apps menu. Single-player then opens the GBA game the way Onion would.
 #   park.sh GAME_PATH    from Emu/GBA/launch.sh, when a GBA game is opened. Answers 0: go on and open the GBA game, 1: don't.
 #                        Other games, and coming back from the GameSwitcher, go straight on. So does any trouble here.
-dir=/mnt/SDCARD/ChristmasPark; sys=/mnt/SDCARD/.tmp_update; rom=/mnt/SDCARD/Emu/GBA/../../Roms/GBA/christmas_park.gba
+dir=/mnt/SDCARD/ChristmasPark; sys=/mnt/SDCARD/.tmp_update
+# The game is in its own Games entry, Emu/ChristmasPark (kit plan stage F); a Miyoo the kit hasn't moved yet has it in Roms/GBA
+emu=/mnt/SDCARD/Emu/ChristmasPark/launch.sh; rom=/mnt/SDCARD/Emu/ChristmasPark/../../Roms/ChristmasPark/christmas_park.gba
+[ -f $rom ] || { emu=/mnt/SDCARD/Emu/GBA/launch.sh; rom=/mnt/SDCARD/Emu/GBA/../../Roms/GBA/christmas_park.gba; }
 # Settings > Multi-player in the GBA game (decision 0125): it writes a note in its save, which the emulator writes to the card within 5 seconds.
 # Then the emulator is closed the way Onion does it, which saves everything, and launch.sh starts again and comes here. Only reads the save.
 # The note is "SB" and 6 random letters, new for each request (decision 0133). Every note acted on goes into a list next to the save,
@@ -67,7 +70,7 @@ next=$(cat /tmp/park/next 2>/dev/null) # "menu" once our title screen has opened
 if [ -n "$1" ]; then [ "$next" != menu ] || exit 1; single; fi
 if [ "$next" = single ] && [ -f $rom ]; then
     sh $sys/startup/christmas_park_title.sh # starts at the GBA game's title screen (decision 0117); never touches the save
-    echo "LD_PRELOAD=/mnt/SDCARD/miyoo/app/../lib/libpadsp.so \"/mnt/SDCARD/Emu/GBA/launch.sh\" \"$rom\"" > $sys/cmd_to_run.sh
+    echo "LD_PRELOAD=/mnt/SDCARD/miyoo/app/../lib/libpadsp.so \"$emu\" \"$rom\"" > $sys/cmd_to_run.sh
     touch /tmp/quick_switch # Onion runs cmd_to_run.sh next instead of its menu
 fi
 exit 0

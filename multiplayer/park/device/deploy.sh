@@ -1,8 +1,8 @@
 #!/bin/sh
-# Copies build/card/ChristmasPark to both Miyoos with miyoo-kit's "kit ssh update" (decision 0162). It opens from the GBA
-# game (Emu/GBA/launch.sh), like on a gift card. One Miyoo after the other. The kit first checks which Miyoo answers and
-# backs up the game's saves, then puts each changed file in under a new name and renames it (park.sh last), checks every
-# byte and writes a receipt: a cut connection never leaves half a game.
+# Copies build/card/ChristmasPark to both Miyoos with miyoo-kit's "kit ssh update" (decision 0162). It opens from the
+# Christmas Park game (Emu/ChristmasPark, which runs Emu/GBA/launch.sh), like on a gift card. One Miyoo after the other.
+# The kit first checks which Miyoo answers and backs up the game's saves, then puts each changed file in under a new
+# name and renames it (park.sh last), checks every byte and writes a receipt: a cut connection never leaves half a game.
 # MIYOO1 and MIYOO2 are their addresses (as in device/m). MIYOO1_NAME and MIYOO2_NAME: each one's name on the kit's family
 # list, or gift (the default). Options (like --dry-run) go to the kit. The kit is at $MIYOO_KIT, or ../miyoo-kit next to
 # this repo. deploy-legacy.sh, the old script, is kept for one release.

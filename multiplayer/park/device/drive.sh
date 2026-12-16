@@ -22,7 +22,8 @@ launch)
        rm -rf /tmp/park/shots /tmp/park/shots.txt /tmp/park/press /tmp/park/state; mkdir -p /tmp/park/shots; echo '$*' > /tmp/park/press
        if [ '${LAUNCH:-}' = app ]; then printf 'PARK_TEST=1 sh /mnt/SDCARD/ChristmasPark/park.sh\n' > /tmp/cmd_to_run.sh; else
        mkdir -p /tmp/park; touch /tmp/park/multi
-       printf 'PARK_TEST=1 LD_PRELOAD=/mnt/SDCARD/miyoo/app/../lib/libpadsp.so \"/mnt/SDCARD/Emu/GBA/launch.sh\" \"/mnt/SDCARD/Emu/GBA/../../Roms/GBA/christmas_park.gba\"\n' > /tmp/cmd_to_run.sh; fi; chmod +x /tmp/cmd_to_run.sh; killall MainUI
+       r=Roms; e=ChristmasPark; [ -f /mnt/SDCARD/\$r/ChristmasPark/christmas_park.gba ] || e=GBA # \$r: Roms/ paths in an ssh command turn SSH off
+       printf 'PARK_TEST=1 LD_PRELOAD=/mnt/SDCARD/miyoo/app/../lib/libpadsp.so \"%s\" \"%s\"\n' /mnt/SDCARD/Emu/\$e/launch.sh /mnt/SDCARD/Emu/\$e/../../\$r/\$e/christmas_park.gba > /tmp/cmd_to_run.sh; fi; chmod +x /tmp/cmd_to_run.sh; killall MainUI
        [ -n '${QUIT:-}' ] && { nohup sh -c 'sleep ${QUIT:-0}; killall retroarch' >/dev/null 2>&1 </dev/null & }; echo launched $n" ;;
 keys) m "echo '$*' > /tmp/park/press" ;;
 state) m "cat /tmp/park/state; pgrep retroarch >/dev/null && echo running || echo closed" ;;
