@@ -27,7 +27,7 @@ Open a room, press A at the game cabinet in front of the tree, choose CPUs and p
 |---|---|
 | Ping Pong | Can you return a perfect A serve now? Is it fun when both are good? Is a match to 5 about 1.5 to 2 minutes? (With 3 or more people it's teams since version 24: see "New in version 24" in [history/playtest-history.md](history/playtest-history.md).) |
 | Snow Fort | Do the dots that show your throw help, or make it too easy? Does the blizzard come too early? |
-| Stop the Clock | It's silent on purpose. Tense or dull? Walk onto someone else's button in round 2 or 3: does it stop their clock early, and does their bottom line say who did it? |
+| Stop the Clock | A game show since version 23 (0144). Tense or dull? Does seeing someone else's podium light up tempt you to stop too soon? Is the reveal, closest last, fun to watch? |
 | Red Light, Santa | Running against sneaking: is either always better? Is the bell fun? |
 | Snowball Dodge | Are the rounds long enough? |
 | Hot Present | Do you throw it, or only chase and touch? |
