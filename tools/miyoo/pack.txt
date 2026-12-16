@@ -24,7 +24,6 @@ own  ChristmasPark/ca.pem                 optional
 own  ChristmasPark/far.cfg                secret gift-ok optional   # family key; on gift cards on purpose (Q10)
 own  App/ChristmasParkMultiplayer/config.json  optional onion-may-edit   # built, not shipped (Q6)
 own  App/ChristmasParkMultiplayer/launch.sh    optional exec
-games-entry  ChristmasPark  Christmas Park          # its own entry in Onion's Games tab (kit plan stage F)
 own  ChristmasPark/christmas_park.png               # the Games entry's icon (multiplayer/park/build.sh)
 own  Emu/ChristmasPark/config.json         onion-may-edit   # the Games entry: "Christmas Park" (kit plan stage F)
 own  Emu/ChristmasPark/launch.sh           exec             # runs Onion's Emu/GBA/launch.sh: same core, same saves

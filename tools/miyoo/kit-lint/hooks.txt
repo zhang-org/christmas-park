@@ -16,7 +16,7 @@
 
 # ---- install hooks
 gba-launch          install     exclusive      christmas-park  Emu/GBA/launch.sh
-rom-lists           install     exclusive      christmas-park  Roms/favourite.json Roms/recentlist.json Roms/GBA/GBA_cache6.db
+rom-lists           install     exclusive      christmas-park  Roms/favourite.json Roms/recentlist.json
 retroarch-settings  install     per-key-value  christmas-park  RetroArch/.retroarch/retroarch.cfg RetroArch/.retroarch/retroarch.cfg.*
 startup-script      install     per-key        christmas-park  .tmp_update/startup/*.sh
 

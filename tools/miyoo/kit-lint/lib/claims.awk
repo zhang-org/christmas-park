@@ -17,7 +17,6 @@ $1 == "ME" {
   else if ($2 == "K") { nk++; KI[nk] = $3; KK[nk] = $4; KV[nk] = $5; KL[nk] = $6; HELD[$3] = 1 }
   else if ($2 == "B") { nb++; BI[nb] = $3; BL[nb] = $4 }
   else if ($2 == "V") { nv++; VF[nv] = $3; VL[nv] = $6 }
-  else if ($2 == "G") { ng++; GF[ng] = $3; GN[ng] = $4; GL[ng] = $5 }
   else if ($2 == "M") { nm++; MF[nm] = $3; MT[nm] = $4; ML[nm] = $5 }
   next
 }
@@ -97,10 +96,7 @@ END {
     if (!shape_ok(p, stems)) { err(l, "'" p "' doesn't fit " me "'s own places and names (rule R6: <Stem>/, App/<Stem>/, Saves/<profile>/<stem>/, /tmp/<stem>/, its ROM, with stems " stems ")"); continue }
     if (PK[i] == "stage" && (substr(p, 1, 1) == "/" || tolower(p) ~ /^(saves|roms|\.tmp_update)\//)) { err(l, "'" p "': staging only goes inside the pack's own folders"); continue }
     for (j = 1; j <= non; j++) if (glob_meet(p, ON[j]) && !(my_entry(p) != "" && onion_place_skip(ON[j]))) { err(l, "'" p "' is Onion's place (" ON[j] " in onion.txt)"); break }
-    if (my_entry(p) != "") {
-      f = 0; for (j = 1; j <= ng; j++) if (tolower(GF[j]) == tolower(my_entry(p))) f = 1
-      if (!f) err(l, "'" p "' is in a Games entry's folder, " my_entry(p) ", but the pack has no 'games-entry " my_entry(p) " <shown name>' line")
-    }
+    if ((e = my_entry(p)) != "" && !(tolower(e) in GSEEN)) { GSEEN[tolower(e)] = 1; ng++; GF[ng] = e; GL[ng] = l }
     for (j = 1; j <= no; j++) if (glob_meet(p, OP_P[j])) { err(l, "'" p "' clashes with " OP_O[j] "'s " OP_K[j] " '" OP_P[j] "' (the pack already there wins, R9)"); break }
   }
 
@@ -118,7 +114,10 @@ END {
     if (!holder_ok(id, me)) { err(l, me " may not hold the " id " hook: hooks.txt allows only " holders_words(id) " (a pack can't give itself a hook)"); continue }
     if (id == "rom-lists" || id == "startup-script") {
       if (!own_has(KK[i])) err(l, "'" KK[i] "' must also be an own file of the pack")
-      if (hook_place(KK[i]) != id) err(l, "'" KK[i] "' is not a place of the " id " hook (hooks.txt)")
+      if (hook_place(KK[i]) != id) {
+        if (id != "startup-script" && shape_ok(KK[i], stems)) err(l, "'" KK[i] "' is the pack's own file; hooks are only for shared places (drop it from the " id " line: an own file is put and checked like any other)")
+        else err(l, "'" KK[i] "' is not a place of the " id " hook (hooks.txt)")
+      }
       if (id == "startup-script" && !shape_ok(KK[i], stems)) err(l, "'" KK[i] "' must be named with one of the pack's stems (" stems ")")
     }
     for (j = 1; j <= nok; j++) {
@@ -137,11 +136,9 @@ END {
   }
 
   # ---- the pack's own Games entries (stage F): Emu/<F>/ and Roms/<F>/, named with its stems, never Onion's console
-  # names; each with its config.json, launch.sh, game list and cache, and a game file
+  # names; each with its config.json (its shown name is the config.json's "label", checked by kit pack build), launch.sh, game list and cache, and a game file
   for (i = 1; i <= ng; i++) {
     F = GF[i]; l = GL[i]
-    for (j = 1; j < i; j++) if (tolower(GF[j]) == tolower(F)) { err(l, "the Games entry " F " is there twice"); break }
-    if (!stem_fits(F, stems)) { err(l, "the Games entry's folder " F " must be named with one of the pack's stems (" stems ")"); continue }
     if (tolower(F) in CONS) { err(l, F " is one of Onion's own console folders: a pack's Games entry needs its own name, so a game added later goes under Onion's entry"); continue }
     split("Emu/" F "/config.json:onion-may-edit Emu/" F "/launch.sh:exec Roms/" F "/miyoogamelist.xml:- Roms/" F "/" F "_cache6.db:onion-may-edit", need, " ")
     for (j = 1; j <= 4; j++) {

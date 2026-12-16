@@ -79,7 +79,7 @@ function stems_meet(a, b) {
 #   Saves/<profile>/{saves,states}/<core>/<stem>...   its RetroArch save files (Christmas Park's mGBA files)
 #   .tmp_update/startup/<stem>*.sh              a startup script (only with the startup-script hook)
 #   Roms/<SYSTEM>/<stem>..., Roms/<SYSTEM>/Imgs/<stem>...   its ROM and picture
-#   Emu/<Stem>/..., Roms/<Stem>/...             its own entry in Onion's Games tab (stage F; games-entry line)
+#   Emu/<Stem>/..., Roms/<Stem>/...             its own entry in Onion's Games tab (stage F: config.json, launch.sh, the game list and cache, a game)
 #   /tmp/<stem>...                              its scratch
 function shape_ok(p, stems,    x, n, c, l1, pr, l3) {
   x = p; if (substr(x, length(x), 1) == "/") x = substr(x, 1, length(x) - 1)
@@ -96,7 +96,7 @@ function shape_ok(p, stems,    x, n, c, l1, pr, l3) {
     return stem_fits(c[3], stems)
   }
   if (l1 == ".tmp_update") return (n == 3 && tolower(c[2]) == "startup" && stem_fits(c[3], stems) && tolower(c[3]) ~ /\.sh$/)
-  if (l1 == "emu") return (n >= 3 && stem_fits(c[2], stems))
+  if (l1 == "emu" && n >= 3 && stem_fits(c[2], stems)) return 1
   if (l1 == "roms") {
     if (n >= 3 && stem_fits(c[2], stems)) return 1
     if (n == 3) return stem_fits(c[3], stems)
