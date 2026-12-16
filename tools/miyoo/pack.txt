@@ -8,8 +8,8 @@ pack 1
 name      christmas-park
 title     Christmas Park
 audience  gift                 # gift cards AND family Miyoos
-version   park 29 3fbbace
-build     1797206400
+version   park 29 games-tab
+build     1797384840
 names     ChristmasPark christmas_park christmasparkmultiplayer park xpark
 onion-min v4.3.1-1             # no onion-max: an Onion update must never block Christmas Park
 
@@ -24,13 +24,21 @@ own  ChristmasPark/ca.pem                 optional
 own  ChristmasPark/far.cfg                secret gift-ok optional   # family key; on gift cards on purpose (Q10)
 own  App/ChristmasParkMultiplayer/config.json  optional onion-may-edit   # built, not shipped (Q6)
 own  App/ChristmasParkMultiplayer/launch.sh    optional exec
-own  Roms/GBA/christmas_park.gba
-own  Roms/GBA/Imgs/christmas_park.png
+own  ChristmasPark/christmas_park.png               # the Games entry's icon (multiplayer/park/build.sh)
+own  Emu/ChristmasPark/config.json         onion-may-edit   # the Games entry: "Christmas Park" (kit plan stage F)
+own  Emu/ChristmasPark/launch.sh           exec             # runs Onion's Emu/GBA/launch.sh: same core, same saves
+own  Roms/ChristmasPark/christmas_park.gba
+own  Roms/ChristmasPark/Imgs/christmas_park.png
+own  Roms/ChristmasPark/miyoogamelist.xml          # the name "Christmas Park", which survives Refresh roms
 own  .tmp_update/startup/christmas_park_guard.sh   exec
 own  .tmp_update/startup/christmas_park_title.sh   exec
 own  Roms/favourite.json
 own  Roms/recentlist.json
-own  Roms/GBA/GBA_cache6.db
+own  Roms/ChristmasPark/ChristmasPark_cache6.db  onion-may-edit   # pre-made, matching miyoogamelist.xml
+
+# ---- the move from layout 1 (Roms/GBA, until v2.8.x) to the Games entry: the kit converts favourites, recents, play
+#      history and GameSwitcher screenshots once, after a backup (kit plan stage F.3). Saves don't move (core + name).
+records-move  Roms/GBA/christmas_park.gba  Roms/ChristmasPark/christmas_park.gba
 
 # ---- saves (never written or deleted by the kit; backed up first)
 save ChristmasPark/who.txt*                          # who.txt, .scores, .settings, *.new, *.up, *.vN.bak, *.vN.K.bak
@@ -67,7 +75,7 @@ hook retroarch-settings  autosave_interval "5"
 hook retroarch-settings  input_load_state_btn "nul"
 hook retroarch-settings  input_save_state_btn "nul"
 hook retroarch-settings  input_toggle_fast_forward_btn "nul"
-hook rom-lists   Roms/favourite.json Roms/recentlist.json Roms/GBA/GBA_cache6.db
+hook rom-lists   Roms/favourite.json Roms/recentlist.json Roms/ChristmasPark/ChristmasPark_cache6.db
 hook startup-script  .tmp_update/startup/christmas_park_guard.sh
 hook startup-script  .tmp_update/startup/christmas_park_title.sh
 

@@ -68,6 +68,7 @@ nfc() { python3 -c 'import sys, unicodedata; [sys.stdout.write(unicodedata.norma
 say "Miyoo $HOST:"
 ID="$(run '/mnt/SDCARD/.tmp_update/bin/read_uuid 2>/dev/null')" || die "no answer over SSH from $HOST (on Wi-Fi, SSH on in Onion's Network settings?)."
 [ -n "$ID" ] || die "$HOST answers, but is it a Miyoo with Onion? (no read_uuid)"
+run '[ ! -d /mnt/SDCARD/Roms/ChristmasPark ]' || die "$HOST has Christmas Park's Games entry (Roms/ChristmasPark): this old reset only knows the old layout. Use tools/miyoo/reset-miyoo.sh (miyoo-kit). Nothing was changed."
 say "  id $ID"
 
 # 1. Back up what a reset takes away that a person made: saves, records, settings
