@@ -36,6 +36,7 @@ Open a room, press A at the game cabinet in front of the tree, choose CPUs and p
 | Cookie Grab | Every cookie is 1 point, coal -1. Is landing on a head (they drop one) worth doing? |
 | Sled Race | No snowballs or flips now. Does holding A for a higher jump feel different enough from a tap? Try it with up to 10 too. |
 | Ice Hockey | Passing against shooting. Can you follow the puck (the orange bubble is over whoever has it)? |
+| Snow Volleyball | Does a Smash (B, then A at the top of the jump, when the ball glows gold) feel clearly better than a plain Spike? Can you block a CPU's spike (B by the net as they spike)? Do the CPUs still block too often? |
 | Present Stack | The 7 classic shapes now, goals 10 rows (1-2 people) and 12 (3-4). Too easy or too hard? |
 
 ## Later, with four or more
@@ -56,6 +57,15 @@ Version 28 Miyoos can't join version 29 rooms.
 6. **Curling, teams:** with 2 people and 2 CPUs, Setup lets you choose the teams: both of you against the CPUs, or each with a CPU. Chosen teams are always 2 v 2.
 7. **Curling, start of each end:** the "End 1 of 2" box comes up, and nobody's turn or clock starts until it's gone ("Get ready!").
 8. **Curling, house and timer:** the rings are bigger (about 20%), and a turn is skipped after 20 s instead of 12.
+
+## New in version 30: Snow Volleyball, from Charly's playtest (0167)
+
+Version 29 Miyoos can't join version 30 rooms. Play 1 v 2 or 2 v 2 against CPUs.
+1. **CPU blocks:** spike a lot, also straight across without moving the crosshair. A CPU should only now and then get a "Block!" (before, about 1 in 40 spikes, and nearly every CPU that tried got it; now about 1 in 200 or fewer). Tell us if it still feels like they block too much.
+2. **Smash:** jump by the net and press A when the ball glows gold. You should see a flash and rays at your hands, a gold trail, a big "Smash!" and hear a ring on top of the hit. The ball dives down fast, clearly faster than a plain "Spike!" (pale trail, small word). Can the other side still dig a Smash now and then?
+3. **Power serve:** hold A and let go in the red box. "Power serve!" should be big, ring, and the ball should cross in about 2/3 of a second (it took a full second before).
+4. **CPU spikes:** the CPUs spike a little more often (still mostly plain, slow-ish ones), so you can practise blocking: when one jumps by the net, your line says "They spike! B by the net: Block". Jump by the net in front of them.
+5. **How-to:** the 3 lines now say A hits and serves, B jumps (then A spikes), and B blocks. The little Miyoo shows you blocking a spike on the 3rd line.
 
 ## Listen
 
