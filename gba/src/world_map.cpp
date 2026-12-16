@@ -978,6 +978,7 @@ namespace sb
         // B on a screen that the Start menu opened goes back to the Start menu (decision 0110). The map has to be built again
         // first, so this is where the menu opens then: its item, or -1.
         int g_menu_return = -1;
+        int g_menu_settings = SETTINGS_SAVE_EXIT;  // when g_menu_return is Settings: the Settings item to open on
         bool g_menu_opened = false;     // the Start menu closed the map (not the tree, a doormat or a story scene)
 
         bool show_high_scores();
@@ -990,6 +991,7 @@ namespace sb
             int back_to = -1;       // B was pressed: the Start menu's item to go back to
             g_menu_opened = false;
             g_menu_return = -1;
+            g_menu_settings = SETTINGS_SAVE_EXIT;
 
             switch(next)
             {
@@ -1047,6 +1049,7 @@ namespace sb
                 // the player on the same cell.
                 SB_SCENE_BEGIN("credits");
                 back_to = play_credits() ? int(START_MENU_SETTINGS) : -1;
+                g_menu_settings = SETTINGS_CREDITS;
                 SB_SCENE_END();
                 break;
 
@@ -1081,6 +1084,7 @@ namespace sb
                 }
                 panel_clear();
                 back_to = START_MENU_SETTINGS;
+                g_menu_settings = SETTINGS_MULTIPLAYER;     // on Multi-player, to try once more
                 SB_SCENE_END();
                 break;
             }
@@ -11070,7 +11074,7 @@ namespace sb
 #endif
 
             // The Start menu, on `item`.
-            auto open_start_menu = [&](int item, bool from_credits = false) {
+            auto open_start_menu = [&](int item, int settings_item = -1) {
                 cats_clear_of_you();
                 family_stop();      // (the menu freezes the map)
                 info_place.clear();
@@ -11087,16 +11091,16 @@ namespace sb
                 constexpr bn::string_view items[] = { "Ornaments", "High scores", "Change character",
                                                       "Settings", "Close" };
 #endif
-                // (Back from the credits: straight into Settings, on Credits.)
-                int choice = from_credits ? int(START_MENU_SETTINGS) : menu(15, 1, items, item, true, nullptr, true);
+                // (Back from the credits or Multi-player: straight into Settings, on that item.)
+                int choice = settings_item >= 0 ? int(START_MENU_SETTINGS) : menu(15, 1, items, item, true, nullptr, true);
                 bool closed = false;
 
                 // Settings opens in the same frame (no flicker). Back or B there: this menu again, on Settings. START: the map.
                 while(choice == START_MENU_SETTINGS &&
-                      (next = settings_menu(from_credits ? SETTINGS_CREDITS : SETTINGS_SAVE_EXIT, closed)) == action::NONE &&
+                      (next = settings_menu(settings_item >= 0 ? settings_item : int(SETTINGS_SAVE_EXIT), closed)) == action::NONE &&
                       ! closed)
                 {
-                    from_credits = false;
+                    settings_item = -1;
                     choice = menu(15, 1, items, START_MENU_SETTINGS, true, nullptr, true);
                 }
 
@@ -11132,7 +11136,7 @@ namespace sb
 
                 if(next == action::NONE)
                 {
-                    open_start_menu(item, item == START_MENU_SETTINGS);
+                    open_start_menu(item, item == START_MENU_SETTINGS ? g_menu_settings : -1);
                 }
             }
 
