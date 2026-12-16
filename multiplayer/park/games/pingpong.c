@@ -1,5 +1,6 @@
-// Ping Pong for two, the rules of Christmas Park's Ping Pong (Medium), but kinder (decision 0129): you reach farther, you walk
-// faster, and the ball is slower, most of all early in a rally. Christmas Park's own game (gba/) stays as it was. First to 5 points, 2 ahead.
+// Ping Pong for two, the rules of Christmas Park's Ping Pong (Medium), but kinder (decision 0129): you reach a bit farther (+6 px to the side since 0168,
+// it was +12), you walk faster, and the ball is slower, most of all early in a rally. Christmas Park's own game (gba/) stays as it was. First to 5 points, 2 ahead.
+// Every CPU plays like Christmas Park's Medium CPU (0168, see "The CPU" below): it runs to the ball, places its returns, attacks your easy balls and floats.
 // You hit the ball by yourself when you stand near it. Hold A (forehand) or B (backhand) and let go at the ball for a
 // power shot; a high ball becomes a smash. Serve: hold A or B, let go when the marker is in the red box.
 // Everyone sees themselves at the bottom of the screen. It's played in Ma Long's TV hall from Christmas Park (0134).
@@ -12,7 +13,9 @@
 // last two pair by themselves, and whoever has the host's powers (m->boss, 0145) can hold A to pair the rest at random. Someone left over because people left gets a
 // CPU playing for one who left on the other team. Then every pair plays one match at its own table, all at the same time (a Table each, the 1 v 1
 // game above). After your match you watch the closest match still on, "Waiting for 2 matches", and Left/Right shows the other tables (0148); the boss
-// (m->boss), after their own match, can hold A: CPUs finish every match still on from the score as it is (Pong.finish), the rules don't change. A match won is +1 for the team; equal wins: more points over the whole team wins
+// (m->boss), after their own match, can hold A: CPUs finish every match still on from the score as it is (Pong.finish), the rules don't change. When no person
+// plays any match still on (only CPUs, or people on a break), those matches finish by themselves at once, fast and silent (Pong.skip, 0168): nobody waits
+// for CPUs. A match won is +1 for the team; equal wins: more points over the whole team wins
 // (m->score = wins * 4096 + points), still equal: a tie. Someone who leaves or is removed mid-match: a CPU finishes it for them (Table.bot), it counts.
 // Party Mode and Team Party have it too (2 people: 1 v 1).
 #include "../park.h"
