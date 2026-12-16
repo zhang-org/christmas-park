@@ -58,9 +58,15 @@ Version 28 Miyoos can't join version 29 rooms.
 7. **Curling, start of each end:** the "End 1 of 2" box comes up, and nobody's turn or clock starts until it's gone ("Get ready!").
 8. **Curling, house and timer:** the rings are bigger (about 20%), and a turn is skipped after 20 s instead of 12.
 
-## New in version 30: Snow Volleyball, from Charly's playtest (0167)
+## New in version 30: from Charly's playtest (0166, 0167, 0168)
 
-Version 29 Miyoos can't join version 30 rooms. Play 1 v 2 or 2 v 2 against CPUs.
+Version 29 Miyoos can't join version 30 rooms.
+
+**Ornament Attack:** hold A while you walk: a snowball goes up each time the last one is gone. Tapping still works.
+
+**Ping Pong:** does the CPU run to the ball, place its returns and attack easy ones, like single-player Medium? Is the reach (+6 px now) still kind enough? In teams, finish your match: once only CPU-vs-CPU matches are left they finish within a few seconds.
+
+**Snow Volleyball:** play 1 v 2 or 2 v 2 against CPUs.
 1. **CPU blocks:** spike a lot, also straight across without moving the crosshair. A CPU should only now and then get a "Block!" (before, about 1 in 40 spikes, and nearly every CPU that tried got it; now about 1 in 200 or fewer). Tell us if it still feels like they block too much.
 2. **Smash:** jump by the net and press A when the ball glows gold. You should see a flash and rays at your hands, a gold trail, a big "Smash!" and hear a ring on top of the hit. The ball dives down fast, clearly faster than a plain "Spike!" (pale trail, small word). Can the other side still dig a Smash now and then?
 3. **Power serve:** hold A and let go in the red box. "Power serve!" should be big, ring, and the ball should cross in about 2/3 of a second (it took a full second before).

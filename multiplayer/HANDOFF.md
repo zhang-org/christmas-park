@@ -4,7 +4,7 @@ For the Claude agent that builds this with Adam. Read [decision 0118](../docs/de
 
 ## Where it stands now (2026-12-14)
 
-- **Version 30** (`PARK_VERSION` in `park/room.h`), from Charly's playtest. Snow Volleyball's part is [decision 0167](../docs/decisions/0167-volleyball-charly-feedback.md); what changed is in "State on 2026-12-16 (version 30 ...)" at the end of this file. Version 29 shipped in release v2.8.0 ([0157](../docs/decisions/0157-feedback-v28.md)).
+- **Version 30** (`PARK_VERSION` in `park/room.h`), from Charly's playtest: Ornament Attack [0166](../docs/decisions/0166-ornament-attack-hold-a.md) (hold A keeps throwing), Snow Volleyball [0167](../docs/decisions/0167-volleyball-charly-feedback.md), Ping Pong [0168](../docs/decisions/0168-ping-pong-medium-cpu.md) (Medium CPU, reach 28, CPU-only matches finish by themselves); what changed is in "State on 2026-12-16 (version 30 ...)" at the end of this file. Version 29 shipped in release v2.8.0 ([0157](../docs/decisions/0157-feedback-v28.md)).
 - **26 games**, listed in `park/games/list.h`. The full rules of each game are at the top of its `park/games/*.c`; the one-line list is below.
 - **Saves** survive updates ([0153](../docs/decisions/0153-save-upgrades.md), [0156](../docs/decisions/0156-save-upgrades-built.md)). See "Saves" below before you change any saved file.
 - **The Park server** runs on Fly.io in northern Virginia ([0149](../docs/decisions/0149-park-server-virginia.md)). Setup: [docs/park-server-setup.md](../docs/park-server-setup.md) and [server/README.md](server/README.md).
@@ -187,9 +187,11 @@ Adam is new to networking, so use plain words. You can't see the Miyoo's screen:
   - `THINK` is 20 s.
 - **`volleystudy.c`:** it no longer reads seat -1 when a new point resets `hits`. In zsh, pass its arguments split (`${=a}`) or it crashes on `atoi`.
 
-## State on 2026-12-16 (version 30, Snow Volleyball from Charly's playtest, 0167)
+## State on 2026-12-16 (version 30, Charly's playtest: 0166, 0167, 0168)
 
-`PARK_VERSION` 30 (other games' fixes from the same round raise it to 30 too). See [0167](../docs/decisions/0167-volleyball-charly-feedback.md).
+`PARK_VERSION` 30. Three games changed in this round:
+- **Ornament Attack (`games/invaders.c`, [0166](../docs/decisions/0166-ornament-attack-hold-a.md)):** holding A throws again as soon as your snowball is gone; still one in the air each.
+- **Ping Pong (`games/pingpong.c`, [0168](../docs/decisions/0168-ping-pong-medium-cpu.md)):** every CPU plays like Christmas Park's Medium; `REACH_X` 28 (was 34); CPU-only team matches finish by themselves (`Pong.skip`). Details in the Ping Pong entry above and in 0168.
 - **Volleyball (`games/volley.c`):**
   - CPU blocks: `Plan.bed`, `Plan.bwait` (`BLOCKOFF`, `BLOCKWAIT`, `BLOCKLATE`): a CPU that decided to block (still `CPUBLOCK` 8 in 100) only starts for the net once the spiker has been 5 to 24 frames in the air, and stands up to 13 px off the spiker. Before, it ran at once and stood exactly in front, so 80 to 95% of its block jumps blocked.
   - `Ball.dive`: more pull down than `G` for a fast ball. `fire(b, x, d, T, lo, hi)` picks it so the ball rises at most `LIFT` px, then dives. `toss()` and the net set it back to 0. The ball is in `past[]` too, so `Volley` grew by 17 ints (test.c's `VBall` mirrors it).
