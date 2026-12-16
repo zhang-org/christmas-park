@@ -67,7 +67,7 @@ runtime-temp /appconfigs/wpa_supplicant.conf.park-new.*           # nets.sh
 # gba-launch: in this order, on Onion's Emu/GBA/launch.sh, as make-card.sh's two awk runs do ("after-line 2" counts
 #   the title line already added; the empty at-end line is the "\n" of make-card's END print)
 # retroarch-settings: each key's line becomes  key = "value"  (CRLF kept), as make-card's want_cfg and setup-card do
-# rom-lists: copied as they are; a Roms/<console>/*_cache*.db only when the pack's ROM is the only game there (make-card)
+# rom-lists: the favourites and recents, copied as they are (the Games entry's cache is an own file, not a hook place)
 hook gba-launch  after-line 1  sh /mnt/SDCARD/.tmp_update/startup/christmas_park_title.sh "$1"
 hook gba-launch  after-line 2  sh /mnt/SDCARD/ChristmasPark/park.sh "$1" || exit 0
 hook gba-launch  at-end
@@ -76,7 +76,7 @@ hook retroarch-settings  autosave_interval "5"
 hook retroarch-settings  input_load_state_btn "nul"
 hook retroarch-settings  input_save_state_btn "nul"
 hook retroarch-settings  input_toggle_fast_forward_btn "nul"
-hook rom-lists   Roms/favourite.json Roms/recentlist.json Roms/ChristmasPark/ChristmasPark_cache6.db
+hook rom-lists   Roms/favourite.json Roms/recentlist.json
 hook startup-script  .tmp_update/startup/christmas_park_guard.sh
 hook startup-script  .tmp_update/startup/christmas_park_title.sh
 
