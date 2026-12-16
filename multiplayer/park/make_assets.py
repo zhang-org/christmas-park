@@ -110,9 +110,9 @@ top = Image.open(g / "world/world_top.bmp")
 tp, tpal = top.load(), top.getpalette()
 bulbs = [(x, y, tp[x, y]) for y in range(140, 262) for x in range(210, 290) if tp[x, y] in (5, 16, 17, 56) and tp[x, y - 1] != tp[x, y]]
 assert len(bulbs) >= 8
-c.append(f"const int16_t park_lights[{len(bulbs)}][3] = {{ " + ", ".join("{ %d, %d, %d }" % (x, y, tpal[i * 3] >> 3 << 11 | tpal[i * 3 + 1] >> 2 << 5 | tpal[i * 3 + 2] >> 3) for x, y, i in bulbs) + " };")
+c.append(f"const uint16_t park_lights[{len(bulbs)}][3] = {{ " + ", ".join("{ %d, %d, %d }" % (x, y, tpal[i * 3] >> 3 << 11 | tpal[i * 3 + 1] >> 2 << 5 | tpal[i * 3 + 2] >> 3) for x, y, i in bulbs) + " };")
 c.append(f"const int park_light_count = {len(bulbs)};")
-h.append("extern const int16_t park_lights[][3]; // x, y in map pixels (the top of a 1x2 bulb), color")
+h.append("extern const uint16_t park_lights[][3]; // x, y in map pixels (the top of a 1x2 bulb), color (uint16_t: warm colors are above 32767)")
 h.append("extern const int park_light_count;")
 for kind, path, fh, n in (("people", "characters/chr_%s", 32, 12), ("mini", "characters/chr_%s_mini", 16, 26), ("crowd", "crowd/crowd_%s", 32, 3)):
     for who in NAMES:
