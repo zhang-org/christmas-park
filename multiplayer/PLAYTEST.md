@@ -25,7 +25,7 @@ Open a room, press A at the game cabinet in front of the tree, choose CPUs and p
 
 | Game | What to judge |
 |---|---|
-| Ping Pong | Can you return a perfect A serve now? Is it fun when both are good? Is a match to 5 about 1.5 to 2 minutes? (With 3 or more people it's teams since version 24: see "New in version 24" in [history/playtest-history.md](history/playtest-history.md).) |
+| Ping Pong | Can you return a perfect A serve now? Is it fun when both are good? Is a match to 5 about 1.5 to 2 minutes? Version 30 ([0168](../docs/decisions/0168-ping-pong-medium-cpu.md)): does the CPU now feel like single-player Ping Pong on Medium (it runs to the ball, places its returns, attacks your easy balls, floats your hard ones)? Can a small kid still win sometimes? Is the reach (+6 px, was +12) still kind enough, and no longer obvious? In teams (3 or more), once only CPU matches are left, do they finish by themselves within a few seconds? (Teams since version 24: see "New in version 24" in [history/playtest-history.md](history/playtest-history.md).) |
 | Snow Fort | Do the dots that show your throw help, or make it too easy? Does the blizzard come too early? |
 | Stop the Clock | A game show since version 23 (0144). Tense or dull? Does seeing someone else's podium light up tempt you to stop too soon? Is the reveal, closest last, fun to watch? |
 | Red Light, Santa | Running against sneaking: is either always better? Is the bell fun? |
