@@ -120,6 +120,10 @@ END {
       }
       if (id == "startup-script" && !shape_ok(KK[i], stems)) err(l, "'" KK[i] "' must be named with one of the pack's stems (" stems ")")
     }
+    if (id == "update-keeps-settings") {
+      t = KK[i]; gsub(/<id>/, "ID", t)
+      if (hook_place(t) != id) err(l, "'" KK[i] "' is not a place of the update-keeps-settings hook (hooks.txt)")
+    }
     for (j = 1; j <= nok; j++) {
       if (OK_I[j] != id) continue
       sh = HS[id]

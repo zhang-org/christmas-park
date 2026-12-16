@@ -18,7 +18,11 @@
 gba-launch          install     exclusive      christmas-park  Emu/GBA/launch.sh
 rom-lists           install     exclusive      christmas-park  Roms/favourite.json Roms/recentlist.json
 retroarch-settings  install     per-key-value  christmas-park  RetroArch/.retroarch/retroarch.cfg RetroArch/.retroarch/retroarch.cfg.*
-startup-script      install     per-key        christmas-park  .tmp_update/startup/*.sh
+startup-script      install     per-key        christmas-park,base  .tmp_update/startup/*.sh
+# update-keeps-settings: the pack's per-Miyoo "settings applied" mark (Christmas Park's done-<id>, decision 0131). On a
+# family Miyoo's update (kit ssh update, the family update ZIP) the kit makes it a copy of the new card stamp, so the
+# Miyoo keeps its own settings and gets only the merged ones (PLAN G.4a). <id> is written literally in pack.txt.
+update-keeps-settings install   exclusive      christmas-park  .tmp_update/config/christmas_park/done-*
 
 # ---- runtime hooks
 wifi-list           runtime     exclusive      christmas-park  /appconfigs/wpa_supplicant.conf /appconfigs/wpa_supplicant.conf.*

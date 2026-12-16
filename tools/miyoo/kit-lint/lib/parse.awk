@@ -6,6 +6,7 @@
 #   B  step  line                build-step
 #   V  file  version  test  line save-versions
 #   X  kind  value  line         reads, maybe, process, pidfile, env, tool: never claims (v1 4.2), kept for later lint
+#   S  class  key  line          settings-enforced|settings-required|settings-never <key> (base.txt, PLAN G.4a)
 #   M  from  to  line            records-move <old ROM path> <new ROM path>: Onion's records that name the old path move
 #                                to the new one (lib/records.sh, rule R2b)
 #   E  line  message             something wrong; the caller refuses the pack
@@ -16,6 +17,8 @@
 #   hook retroarch-settings <key> "<value>"   K retroarch-settings <key> <value>
 #   hook rom-lists <path>...               K rom-lists <path> -   (one record each; every path must be an own file)
 #   hook startup-script <path>             K startup-script <path> -
+#   hook update-keeps-settings <done-<id> path> <card path>
+#                                          K update-keeps-settings <done path> <card path>  (<id> kept literally)
 #   hook port <number>                     K port <number> -
 #   hook netdev <name>                     K netdev <name> -
 #   hook <other id>                        K <id> - -
@@ -140,6 +143,13 @@ BEGIN {
       m = path_problem(w[3], 0, 0); if (m != "") { err("the path '" w[3] "' has " m); next }
       print "K\t" id "\t" w[3] "\t-\t" NR; next
     }
+    if (id == "update-keeps-settings") {
+      if (n != 4 || index(w[3], "<id>") == 0) { err("'hook update-keeps-settings <done path with <id>> <card path>' (two card paths; <id> stands for the Miyoo's id)"); next }
+      t = w[3]; gsub(/<id>/, "ID", t)
+      m = path_problem(t, 0, 0); if (m != "") { err("the path '" w[3] "' has " m); next }
+      m = path_problem(w[4], 0, 0); if (m != "") { err("the path '" w[4] "' has " m); next }
+      print "K\t" id "\t" w[3] "\t" w[4] "\t" NR; next
+    }
     if (id == "port") {
       if (n != 3 || w[3] !~ /^[0-9]+$/ || w[3] + 0 < 1 || w[3] + 0 > 65535) { err("'hook port <number>'"); next }
       print "K\t" id "\t" w[3] "\t-\t" NR; next
@@ -151,11 +161,18 @@ BEGIN {
     if (n != 2) { err("'hook " id "' takes nothing more"); next }
     print "K\t" id "\t-\t-\t" NR; next
   }
+  if (k == "games-entry") { err("'games-entry' is gone: the shown name is the \"label\" in Emu/<Stem>/config.json (kit plan stage F); delete this line"); next }
   if (k == "records-move") {
     if (n != 3) { err("'records-move <old ROM path> <new ROM path>' (two card paths)"); next }
     m = path_problem(w[2], 0, 0); if (m != "") { err("the path '" w[2] "' has " m); next }
     m = path_problem(w[3], 0, 0); if (m != "") { err("the path '" w[3] "' has " m); next }
     print "M\t" w[2] "\t" w[3] "\t" NR; next
+  }
+  if (k == "settings-enforced" || k == "settings-required" || k == "settings-never") {   # PLAN G.4a: base.txt only
+    if (n != 2 || w[2] !~ /^[a-z][a-z0-9_]*$/) { err("'" k " <key>' (one key of Onion's system.json)"); next }
+    c = substr(k, 10)
+    if (w[2] in SETK) { err("the setting '" w[2] "' is already " SETK[w[2]] ": a key has one class"); next }
+    SETK[w[2]] = c; print "S\t" c "\t" w[2] "\t" NR; next
   }
   if (k == "build-step") {
     if (n != 2 || w[2] !~ /^[a-z][a-z0-9-]*$/) { err("'build-step <id>' (one id from hooks.txt)"); next }
