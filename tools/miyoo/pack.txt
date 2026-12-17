@@ -8,8 +8,8 @@ pack 1
 name      christmas-park
 title     Christmas Park
 audience  gift                 # gift cards AND family Miyoos
-version   park 29 games-tab
-build     1797384840
+version   park 30 games-tab
+build     1797533530
 names     ChristmasPark christmas_park christmasparkmultiplayer park xpark
 onion-min v4.3.1-1             # no onion-max: an Onion update must never block Christmas Park
 
